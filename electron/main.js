@@ -1,0 +1,226 @@
+const { app, BrowserWindow, Notification } = require('electron');
+const path = require('path');
+const { spawn } = require('child_process');
+const http = require('http');
+const net = require('net');
+const next = require('next');
+const { createServer } = require('http');
+const { parse } = require('url');
+
+// Determine if we are in development mode
+const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+let mainWindow = null;
+let nextProcess = null; // Next.js process handle for dev
+let server = null;      // Next.js server handle for production
+let buyLinkMonitorInterval = null;
+
+// Helper function to find the first available port starting from a given port
+function getAvailablePort(startPort) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.listen(startPort, () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', () => {
+      // Port in use, try the next one
+      resolve(getAvailablePort(startPort + 1));
+    });
+  });
+}
+
+// Spawns the Next.js dev server programmatically using node directly (clean process boundary)
+function startDevServer(port) {
+  return new Promise((resolve, reject) => {
+    console.log(`[Electron] Spawning Next.js dev server on port ${port}...`);
+
+    const projectPath = 'C:\\Users\\chafi\\Desktop\\digital product\\game-management';
+    const env = {
+      ...process.env,
+      PORT: port.toString(),
+      APPDATA_DIR: projectPath
+    };
+
+    // Spawn node directly pointing to Next.js CLI binary to ensure clean signals on Windows
+    const nextBin = path.join(__dirname, '..', 'node_modules', 'next', 'dist', 'bin', 'next');
+    nextProcess = spawn('node', [nextBin, 'dev', '-p', port.toString()], {
+      cwd: path.join(__dirname, '..'),
+      env
+    });
+
+    nextProcess.stdout.on('data', (data) => {
+      console.log(`[Next.js Dev] ${data.toString().trim()}`);
+    });
+
+    nextProcess.stderr.on('data', (data) => {
+      console.error(`[Next.js Dev Error] ${data.toString().trim()}`);
+    });
+
+    // Poll the Next.js home page until it is successfully up
+    const pollInterval = setInterval(() => {
+      const req = http.get(`http://localhost:${port}`, (res) => {
+        if (res.statusCode === 200) {
+          clearInterval(pollInterval);
+          console.log('[Electron] Next.js dev server is ready!');
+          resolve();
+        }
+      });
+      req.on('error', () => {
+        // Not ready yet
+      });
+    }, 1000);
+
+    // Timeout if dev server fails to start in 45 seconds
+    setTimeout(() => {
+      clearInterval(pollInterval);
+      reject(new Error('Timeout waiting for Next.js dev server'));
+    }, 45000);
+  });
+}
+
+// Starts Next.js programmatic server in production mode
+function startProdServer(port) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      console.log(`[Electron] Starting Next.js production server on port ${port}...`);
+      const appPath = path.join(__dirname, '..');
+
+      // Inject configuration and path environment variables
+      const projectPath = 'C:\\Users\\chafi\\Desktop\\digital product\\game-management';
+      process.env.APPDATA_DIR = projectPath;
+      process.env.PORT = port.toString();
+      process.env.NEXT_TELEMETRY_DISABLED = '1';
+
+      // Load Next.js programmatically (loads compiled files from .next folder)
+      const nextApp = next({ dev: false, dir: appPath });
+      const handle = nextApp.getRequestHandler();
+
+      await nextApp.prepare();
+
+      server = createServer((req, res) => {
+        const parsedUrl = parse(req.url, true);
+        handle(req, res, parsedUrl);
+      });
+
+      server.listen(port, (err) => {
+        if (err) return reject(err);
+        console.log(`[Electron] Programmatic Next.js production server ready on http://localhost:${port}`);
+        resolve();
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function runBuyLinkMonitor(port) {
+  const request = http.request({
+    hostname: 'localhost',
+    port,
+    path: '/api/products/check-buy-links',
+    method: 'POST',
+  }, (response) => {
+    let body = '';
+    response.setEncoding('utf8');
+    response.on('data', (chunk) => { body += chunk; });
+    response.on('end', () => {
+      if (response.statusCode !== 200) {
+        console.warn(`[Buy Link Monitor] Check failed with HTTP ${response.statusCode}`);
+        return;
+      }
+
+      try {
+        const result = JSON.parse(body);
+        const failedLinks = Array.isArray(result.failedLinks) ? result.failedLinks : [];
+        if (failedLinks.length === 0 || !Notification.isSupported()) return;
+
+        const names = failedLinks.slice(0, 3).map((link) => link.title).join(', ');
+        const extra = failedLinks.length > 3 ? ` and ${failedLinks.length - 3} more` : '';
+        new Notification({
+          title: 'Buy Link Unavailable',
+          body: `${names}${extra}. Check the Products page for details.`,
+        }).show();
+      } catch (error) {
+        console.error('[Buy Link Monitor] Invalid response:', error);
+      }
+    });
+  });
+
+  request.on('error', (error) => console.error('[Buy Link Monitor] Request failed:', error));
+  request.end();
+}
+
+function startBuyLinkMonitor(port) {
+  runBuyLinkMonitor(port);
+  buyLinkMonitorInterval = setInterval(() => runBuyLinkMonitor(port), 5 * 60 * 1000);
+}
+// Creates the centered desktop browser window
+function createWindow(port) {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    center: true,
+    title: 'Game Management',
+    icon: path.join(__dirname, '..', 'public', 'favicon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,  // Enforces secure sandboxed rendering
+      nodeIntegration: false,   // Disables node APIs inside browser window context
+    },
+  });
+
+  mainWindow.loadURL(`http://localhost:${port}`);
+
+  if (isDev) {
+    mainWindow.webContents.openDevTools();
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+app.whenReady().then(async () => {
+  try {
+    const port = await getAvailablePort(3000);
+
+    if (isDev) {
+      await startDevServer(port);
+    } else {
+      await startProdServer(port);
+    }
+
+    createWindow(port);
+    startBuyLinkMonitor(port);
+  } catch (err) {
+    console.error('[Electron] Failed to start application:', err);
+    app.quit();
+  }
+});
+
+// Enforce cleanup on application shutdown
+app.on('window-all-closed', () => {
+  if (buyLinkMonitorInterval) {
+    clearInterval(buyLinkMonitorInterval);
+    buyLinkMonitorInterval = null;
+  }
+  if (nextProcess) {
+    console.log('[Electron] Terminating Next.js child process...');
+    nextProcess.kill('SIGINT');
+  }
+  if (server) {
+    console.log('[Electron] Shutting down Next.js production server...');
+    server.close();
+  }
+
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    const activePort = process.env.PORT || '3000';
+    createWindow(parseInt(activePort, 10));
+  }
+});
