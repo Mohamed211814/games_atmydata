@@ -1,0 +1,249 @@
+{
+  "request_id": "5d198e99-d4eb-4c59-96a9-6065a4bb6635",
+  "code": 20000001,
+  "message": "",
+  "warning": "",
+  "payload": {
+    "product_id": "ede464c8-4c67-4965-b3db-bcce96b42cbb",
+    "attribute_group_list": [
+      {
+        "attribute_group_id": "01e2f0e3",
+        "attribute_group_name": "FN_Current Solo Rank (V2)",
+        "input_field": "dropdown",
+        "input_settings": {
+          "is_searchable": true
+        },
+        "is_required": true,
+        "attribute_list": [
+          {
+            "attribute_id": "2802bec8",
+            "attribute_name": "Unreal",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "7b6011ec",
+            "attribute_name": "Champion",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "6a650bb6",
+            "attribute_name": "Elite",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "63ff888a",
+            "attribute_name": "Diamond",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "34f0d996",
+            "attribute_name": "Platinum",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "734a58e0",
+            "attribute_name": "Gold",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "ff9cfb77",
+            "attribute_name": "Silver",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "33888d81",
+            "attribute_name": "Bronze",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "c9b026f2",
+            "attribute_name": "UnRanked",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "0687d337",
+            "attribute_name": "Rank Ready",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "ced35090",
+            "attribute_name": "Fresh New",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          }
+        ]
+      },
+      {
+        "attribute_group_id": "60ef7ea7",
+        "attribute_group_name": "FN_Outfits (V2)",
+        "input_field": "dropdown",
+        "input_settings": {
+          "is_searchable": true
+        },
+        "is_required": true,
+        "attribute_list": [
+          {
+            "attribute_id": "24b43bf3",
+            "attribute_name": "1000+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "21e7416c",
+            "attribute_name": "700+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "d0aa0149",
+            "attribute_name": "500+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "27801226",
+            "attribute_name": "300+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "b760e9e5",
+            "attribute_name": "100+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "b548dc1c",
+            "attribute_name": "50+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "b7cd0b9c",
+            "attribute_name": "30+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "694915a9",
+            "attribute_name": "10+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "457cdf27",
+            "attribute_name": "9 or below",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          }
+        ]
+      },
+      {
+        "attribute_group_id": "79da0454",
+        "attribute_group_name": "FN_Pickaxes (V2)",
+        "input_field": "dropdown",
+        "input_settings": {
+          "is_searchable": true
+        },
+        "is_required": true,
+        "attribute_list": [
+          {
+            "attribute_id": "76484342",
+            "attribute_name": "500+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "cc874ee7",
+            "attribute_name": "300+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "7b967b76",
+            "attribute_name": "100+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "673d1351",
+            "attribute_name": "70+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "6a616f87",
+            "attribute_name": "50+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "07732d81",
+            "attribute_name": "30+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "5f912236",
+            "attribute_name": "10+",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          },
+          {
+            "attribute_id": "5d6b0698",
+            "attribute_name": "9 or below",
+            "sub_attribute_list": [],
+            "sub_attribute_group_list": []
+          }
+        ]
+      },
+      {
+        "attribute_group_id": "5bf6ebe1",
+        "attribute_group_name": "FN_Gliders (V2)",
+        "input_field": "number",
+        "input_settings": {
+          "max": 9999,
+          "min": 1
+        },
+        "is_required": false,
+        "attribute_list": []
+      },
+      {
+        "attribute_group_id": "e0b3a947",
+        "attribute_group_name": "FN_Emotes (V2)",
+        "input_field": "number",
+        "input_settings": {
+          "max": 9999,
+          "min": 1
+        },
+        "is_required": false,
+        "attribute_list": []
+      }
+    ],
+    "delivery_method_list": [],
+    "additional_info_list": [
+      {
+        "attribute_group_id": "354af0dc",
+        "attribute_group_name": "FN - Special Note To Seller",
+        "input_field": "textarea",
+        "input_settings": {
+          "max_length": 300,
+          "min_length": 0
+        },
+        "is_required": false,
+        "attribute_key": "additional_info_1",
+        "attribute_list": []
+      }
+    ]
+  }
+}
