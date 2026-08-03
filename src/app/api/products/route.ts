@@ -414,26 +414,44 @@ export async function PUT(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const body = await request.json();
-    const { id } = body;
-
-    const parsedId = typeof id === 'string' ? parseInt(id, 10) : Number(id);
-
-    if (id === undefined || id === null || isNaN(parsedId)) {
-      return NextResponse.json({ error: 'A valid numeric Product ID is required for deletion' }, { status: 400 });
-    }
+    const { id, ids, categoryId, deleteAll } = body;
 
     const data = readData();
-    const productIndex = data.products.findIndex((p) => p.id === parsedId);
+    const initialCount = data.products.length;
 
-    if (productIndex === -1) {
-      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+    if (deleteAll === true) {
+      data.products = [];
+    } else if (categoryId !== undefined && categoryId !== null && categoryId !== 'all') {
+      const parsedCatId = Number(categoryId);
+      if (isNaN(parsedCatId)) {
+        return NextResponse.json({ error: 'Valid Category ID is required' }, { status: 400 });
+      }
+      data.products = data.products.filter((p) => p.categoryId !== parsedCatId);
+    } else if (Array.isArray(ids) && ids.length > 0) {
+      const idSet = new Set(ids.map((i) => Number(i)));
+      data.products = data.products.filter((p) => !idSet.has(p.id));
+    } else if (id !== undefined && id !== null) {
+      const parsedId = typeof id === 'string' ? parseInt(id, 10) : Number(id);
+      if (isNaN(parsedId)) {
+        return NextResponse.json({ error: 'A valid numeric Product ID is required for deletion' }, { status: 400 });
+      }
+      const productIndex = data.products.findIndex((p) => p.id === parsedId);
+      if (productIndex === -1) {
+        return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      }
+      data.products.splice(productIndex, 1);
+    } else {
+      return NextResponse.json({ error: 'Valid Product ID, IDs array, Category ID, or deleteAll flag is required' }, { status: 400 });
     }
 
-    // Remove from local database only — deactivate offers on platforms manually
-    data.products.splice(productIndex, 1);
+    const deletedCount = initialCount - data.products.length;
     writeData(data);
 
-    return NextResponse.json({ success: true, message: 'Product deleted successfully' });
+    return NextResponse.json({
+      success: true,
+      message: `${deletedCount} product(s) deleted successfully`,
+      deletedCount
+    });
   } catch (error) {
     console.error('DELETE products error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
