@@ -212,6 +212,9 @@ export default function ProductsPage() {
   // Delete Confirmation State
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [deleteAllTarget, setDeleteAllTarget] = useState<'all' | number>('all');
+  const [deletingProducts, setDeletingProducts] = useState(false);
 
   // Dynamic Platform List in Form
   const [platforms, setPlatforms] = useState<PlatformSell[]>([
@@ -2259,6 +2262,74 @@ export default function ProductsPage() {
     }
   };
 
+  const handleTriggerDeleteAll = (target: 'all' | number) => {
+    setDeleteAllTarget(target);
+    setShowDeleteAllModal(true);
+  };
+
+  const handleConfirmDeleteAll = async () => {
+    setDeletingProducts(true);
+    try {
+      const payload = deleteAllTarget === 'all'
+        ? { deleteAll: true }
+        : { categoryId: deleteAllTarget };
+
+      const res = await fetch('/api/products', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete products');
+
+      if (deleteAllTarget === 'all') {
+        setProducts([]);
+      } else {
+        setProducts(prev => prev.filter(p => p.categoryId !== deleteAllTarget));
+      }
+      setSelectedProductIds(new Set());
+      setShowDeleteAllModal(false);
+      const targetName = deleteAllTarget === 'all' ? 'All products' : getCategoryName(deleteAllTarget);
+      setSuccessMsg(data.message || `${targetName} deleted successfully from data file.`);
+      setTimeout(() => setSuccessMsg(null), 3000);
+      setError(null);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to delete products.');
+    } finally {
+      setDeletingProducts(false);
+    }
+  };
+
+  const handleConfirmDeleteSelected = async () => {
+    if (selectedProductIds.size === 0) return;
+    const countToDelete = selectedProductIds.size;
+    if (!window.confirm(`Are you sure you want to delete ${countToDelete} selected product listing(s) from data.json?`)) {
+      return;
+    }
+    setDeletingProducts(true);
+    try {
+      const res = await fetch('/api/products', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: Array.from(selectedProductIds) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete selected products');
+
+      setProducts(prev => prev.filter(p => !selectedProductIds.has(p.id)));
+      setSelectedProductIds(new Set());
+      setSuccessMsg(`${countToDelete} selected product(s) deleted successfully from data file.`);
+      setTimeout(() => setSuccessMsg(null), 3000);
+      setError(null);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to delete selected products.');
+    } finally {
+      setDeletingProducts(false);
+    }
+  };
+
   // Form submit handler (POST to Add, PUT to Edit)
   const handleGenerateListing = async () => {
     if (!rawListingDetails.trim()) {
@@ -4105,6 +4176,25 @@ export default function ProductsPage() {
           >
             🧹 Reset
           </button>
+
+          <button
+            type="button"
+            onClick={() => handleTriggerDeleteAll(selectedCategoryFilter === 'all' ? 'all' : Number(selectedCategoryFilter))}
+            disabled={deletingProducts || (selectedCategoryFilter === 'all' ? products.length === 0 : products.filter(p => p.categoryId === Number(selectedCategoryFilter)).length === 0)}
+            className="px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed border border-red-700 rounded-lg text-white text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer select-none shrink-0 shadow-sm"
+            title={
+              selectedCategoryFilter === 'all'
+                ? `Delete all ${products.length} game products from data.json`
+                : `Delete all products in "${getCategoryName(Number(selectedCategoryFilter))}" from data.json`
+            }
+          >
+            <span>🗑️</span>
+            <span>
+              {selectedCategoryFilter === 'all'
+                ? `Delete All Products (${products.length})`
+                : `Delete All (${getCategoryName(Number(selectedCategoryFilter))})`}
+            </span>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3 w-full">
@@ -4650,8 +4740,8 @@ export default function ProductsPage() {
               </button>
             </div>
 
-            {/* G2G Upload button row */}
-            <div className="mb-3">
+            {/* G2G Upload & Bulk Delete button row */}
+            <div className="mb-3 flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleOpenG2GBulkModal}
@@ -4660,6 +4750,17 @@ export default function ProductsPage() {
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
                 🚀 Upload to G2G
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDeleteSelected}
+                disabled={deletingProducts}
+                className="inline-flex items-center gap-2 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-bold text-white transition-all cursor-pointer shadow-md shadow-red-200 select-none"
+                title={`Delete ${selectedProductIds.size} selected products from data.json`}
+              >
+                <span>🗑️</span>
+                <span>Delete Selected ({selectedProductIds.size})</span>
               </button>
             </div>
 
@@ -5089,6 +5190,65 @@ export default function ProductsPage() {
                 className="rounded-lg bg-red-650 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 transition-all cursor-pointer"
               >
                 Delete Listing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Confirmation Modal for Delete All / Delete Category Products */}
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+          <div className="bg-white border border-red-200 w-full max-w-md rounded-xl p-6 shadow-2xl flex flex-col justify-between">
+            <div className="flex items-start gap-3">
+              <span className="text-3xl">⚠️</span>
+              <div>
+                <h3 className="text-lg font-extrabold text-red-650">
+                  {deleteAllTarget === 'all'
+                    ? 'Delete All Products'
+                    : `Delete All "${getCategoryName(deleteAllTarget)}" Products`}
+                </h3>
+                <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-red-700 font-bold">
+                    {deleteAllTarget === 'all'
+                      ? `ALL ${products.length} product listing(s)`
+                      : `all ${products.filter(p => p.categoryId === deleteAllTarget).length} product listing(s) for ${getCategoryName(deleteAllTarget)}`}
+                  </strong>{' '}
+                  from the data file (<code className="bg-slate-100 px-1 py-0.5 rounded text-xs font-mono text-slate-800">data/data.json</code>)?
+                </p>
+                <p className="text-xs text-red-500 font-semibold mt-2">
+                  ⚠️ This operation cannot be undone!
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowDeleteAllModal(false)}
+                disabled={deletingProducts}
+                className="rounded-lg border border-slate-350 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteAll}
+                disabled={deletingProducts}
+                className="rounded-lg bg-red-650 px-5 py-2 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-50 transition-all cursor-pointer shadow-md shadow-red-200 flex items-center gap-2"
+              >
+                {deletingProducts ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <span>🗑️</span>
+                    <span>Confirm Delete</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

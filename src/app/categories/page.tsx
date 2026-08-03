@@ -85,12 +85,54 @@ export default function CategoriesPage() {
     return products.filter((p) => p.categoryId === catId).length;
   };
 
+  const handleDeleteCategoryProducts = async (catId: number, catName: string) => {
+    const gameCount = getProductCount(catId);
+    if (gameCount === 0) {
+      if ((window as any).showToast) {
+        (window as any).showToast(`Category "${catName}" has no products to delete.`, 'error');
+      }
+      return;
+    }
+
+    if (!window.confirm(`Are you sure you want to delete ALL ${gameCount} product listing(s) for "${catName}" from data.json?`)) {
+      return;
+    }
+
+    setError(null);
+    setSuccessMsg(null);
+
+    try {
+      const res = await fetch('/api/products', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ categoryId: catId }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to delete products');
+      }
+
+      setProducts((prev) => prev.filter((p) => p.categoryId !== catId));
+      setSuccessMsg(`All ${gameCount} product(s) for "${catName}" deleted from data file.`);
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to delete products.');
+    }
+  };
+
   const handleDeleteCategory = async (catId: number, catName: string) => {
     // Client-side verification for user experience
     const gameCount = getProductCount(catId);
     if (gameCount > 0) {
-      (window as any).showToast(`Cannot delete category "${catName}" because it is currently assigned to ${gameCount} ${gameCount === 1 ? 'game' : 'games'}.`, 'error');
-      return;
+      if (window.confirm(`Category "${catName}" has ${gameCount} active product(s). Would you like to delete all its products first, and then delete the category?`)) {
+        await handleDeleteCategoryProducts(catId, catName);
+      } else {
+        return;
+      }
     }
 
     if (!window.confirm(`Are you sure you want to delete category "${catName}"?`)) {
@@ -174,6 +216,15 @@ export default function CategoriesPage() {
                         <span className="inline-flex items-center rounded-lg bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 border border-emerald-100 select-none">
                           {gameCount} {gameCount === 1 ? 'game' : 'games'}
                         </span>
+                        {gameCount > 0 && (
+                          <button
+                            onClick={() => handleDeleteCategoryProducts(category.id, category.name)}
+                            title={`Clear all ${gameCount} product listings for "${category.name}"`}
+                            className="w-7 h-7 rounded-lg hover:bg-orange-50 hover:text-orange-600 flex items-center justify-center text-slate-400 transition-colors cursor-pointer"
+                          >
+                            🧹
+                          </button>
+                        )}
                         <button
                           onClick={() => handleDeleteCategory(category.id, category.name)}
                           title="Delete Category"
