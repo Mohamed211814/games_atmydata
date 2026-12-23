@@ -162,7 +162,7 @@ export default function SettingsPage() {
             onChange={(e) => set({ autoPauseOnSupplierLoss: e.target.checked })} />
           <span>
             <span className="block text-sm font-semibold text-slate-800">Auto-pause my listings when the supplier listing disappears</span>
-            <span className="block text-xs text-slate-500">Sets G2G quantity to 0 and U7Pay offers to inactive. Z2U and Eldorado have no API for this here, so you get an alert to pause them by hand. Off: you only get the alert.</span>
+            <span className="block text-xs text-slate-500">Sets G2G quantity to 0 and U7Pay offers to inactive. The other platforms have no API connection here, so you get an alert to pause them by hand. Off: you only get the alert.</span>
           </span>
         </label>
         <div className="max-w-xs">

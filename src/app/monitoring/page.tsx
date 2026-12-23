@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { SELLING_PLATFORMS } from '@/lib/platforms';
 
 interface Site {
   id: string;
@@ -8,12 +9,13 @@ interface Site {
   url: string;
 }
 
-const INITIAL_SITES: Site[] = [
-  { id: 'z2u', name: 'Z2U Marketplace', url: 'https://www.z2u.com/' },
-  { id: 'g2g', name: 'G2G Marketplace', url: 'https://www.g2g.com/' },
-  { id: 'eldorado', name: 'Eldorado.gg', url: 'https://www.eldorado.gg/' },
-  { id: 'u7buy', name: 'U7BUY', url: 'https://www.u7buy.com/' },
-];
+// Your selling platforms (from lib/platforms). Many sites refuse to load inside a
+// frame; use the "tabs" mode for those.
+const INITIAL_SITES: Site[] = SELLING_PLATFORMS.map((p) => ({
+  id: p.name.toLowerCase(),
+  name: p.name,
+  url: p.url,
+}));
 
 export default function MonitoringPage() {
   const [viewMode, setViewMode] = useState<'iframe' | 'tabs'>('iframe');
@@ -24,12 +26,7 @@ export default function MonitoringPage() {
   const [logMessages, setLogMessages] = useState<string[]>([]);
   
   // Track reload count keys to force iframe re-rendering
-  const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({
-    z2u: 0,
-    g2g: 0,
-    eldorado: 0,
-    u7buy: 0,
-  });
+  const [reloadKeys, setReloadKeys] = useState<Record<string, number>>(() => Object.fromEntries(INITIAL_SITES.map((site) => [site.id, 0])));
 
   const addLog = (msg: string) => {
     const time = new Date().toLocaleTimeString();
@@ -38,12 +35,7 @@ export default function MonitoringPage() {
 
   const handleRefreshAll = () => {
     if (viewMode === 'iframe') {
-      setReloadKeys(prev => ({
-        z2u: prev.z2u + 1,
-        g2g: prev.g2g + 1,
-        eldorado: prev.eldorado + 1,
-        u7buy: prev.u7buy + 1,
-      }));
+      setReloadKeys(prev => Object.fromEntries(INITIAL_SITES.map((site) => [site.id, (prev[site.id] || 0) + 1])));
       addLog('Triggered iframe refresh for all viewports.');
     } else {
       // Reload named tabs by calling window.open again with same target names
@@ -127,7 +119,7 @@ export default function MonitoringPage() {
             </span>
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            Monitor live marketplace dashboards across Z2U, G2G, Eldorado, and U7BUY.
+            Monitor live marketplace dashboards across your selling platforms.
           </p>
         </div>
 

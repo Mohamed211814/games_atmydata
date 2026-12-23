@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Select from 'react-select';
 import RecordSaleModal from '@/components/RecordSaleModal';
 import BulkActions from '@/components/BulkActions';
+import { defaultPlatformRows, PLATFORM_SELECT_OPTIONS } from '@/lib/platforms';
 import ImageGallery from '@/components/products/ImageGallery';
 import ProductCard from '@/components/products/ProductCard';
 import { ConfirmDeleteDialog, DeleteAllDialog } from '@/components/products/DeleteDialogs';
@@ -56,12 +57,7 @@ export default function ProductsPage() {
   const [deletingProducts, setDeletingProducts] = useState(false);
 
   // Dynamic Platform List in Form
-  const [platforms, setPlatforms] = useState<PlatformSell[]>([
-    { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-    { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-    { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-    { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
-  ]);
+  const [platforms, setPlatforms] = useState<PlatformSell[]>(defaultPlatformRows());
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1587,12 +1583,7 @@ export default function ProductsPage() {
     setIsInProdZ2U(product.isInProdZ2U === true);
     setIsInProdEldorado(product.isInProdEldorado === true);
 
-    const defaultPlatforms = [
-      { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
-      { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
-      { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
-      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' }
-    ];
+    const defaultPlatforms = defaultPlatformRows(product.priceSell || 0);
 
     const merged = defaultPlatforms.map(def => {
       const existing = (product.platformSellList || []).find(p => p.platform.toLowerCase() === def.platform.toLowerCase());
@@ -1632,12 +1623,7 @@ export default function ProductsPage() {
     setIsInProdG2G(false);
     setIsInProdZ2U(false);
     setIsInProdEldorado(false);
-    setPlatforms([
-      { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-      { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-      { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
-    ]);
+    setPlatforms(defaultPlatformRows());
     setCount(1);
     setError(null);
   };
@@ -2705,13 +2691,7 @@ export default function ProductsPage() {
                           <div className="sm:col-span-2">
                             <label className="block text-xs font-medium text-slate-600">Platform Name</label>
                             <Select
-                              options={[
-                                { value: 'G2G', label: 'G2G' },
-                                { value: 'FunPay', label: 'FunPay' },
-                                { value: 'Eldorado', label: 'Eldorado' },
-                                { value: 'Z2U', label: 'Z2U' },
-                                { value: 'U7Pay', label: 'U7Pay' }
-                              ]}
+                              options={PLATFORM_SELECT_OPTIONS}
                               value={p.platform ? { value: p.platform, label: p.platform } : null}
                               onChange={(val: any) => handlePlatformChange(index, 'platform', val ? val.value : '')}
                               placeholder="Select..."

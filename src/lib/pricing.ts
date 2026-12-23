@@ -1,7 +1,8 @@
 // Pure pricing helpers, shared by pages and API routes (no server imports here).
 import type { AppSettings, PricingSettings } from '@/types';
 
-export const SELLING_PLATFORM_NAMES = ['G2G', 'Z2U', 'Eldorado', 'U7Pay'];
+import { SELLING_PLATFORM_NAMES } from '@/lib/platforms';
+export { SELLING_PLATFORM_NAMES };
 
 export function feePercentFor(fees: Record<string, number>, platform: string): number {
   const key = platform.toLowerCase() === 'u7buy' ? 'u7pay' : platform.toLowerCase();

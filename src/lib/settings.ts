@@ -1,9 +1,10 @@
 import { getDb } from '@/lib/db';
+import { SELLING_PLATFORM_NAMES } from '@/lib/platforms';
 import { AppSettings } from '@/types';
 import { feePercentFor } from '@/lib/pricing';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  platformFees: { G2G: 0, Z2U: 0, Eldorado: 0, U7Pay: 0 },
+  platformFees: Object.fromEntries(SELLING_PLATFORM_NAMES.map((n) => [n, 0])),
   feesConfigured: false,
   pricing: { mode: 'multiplier', multiplier: 3, marginPercent: 50, rounding: 'none' },
   jobs: { stockSyncMinutes: 10, buyLinkCheckMinutes: 5, savedSearchMinutes: 15 },
