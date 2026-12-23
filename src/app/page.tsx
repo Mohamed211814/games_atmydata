@@ -1898,7 +1898,7 @@ export default function ProductsPage() {
   const handleConfirmDeleteSelected = async () => {
     if (selectedProductIds.size === 0) return;
     const countToDelete = selectedProductIds.size;
-    if (!window.confirm(`Are you sure you want to delete ${countToDelete} selected product listing(s) from data.json?`)) {
+    if (!window.confirm(`Are you sure you want to delete ${countToDelete} selected product listing(s)?`)) {
       return;
     }
     setDeletingProducts(true);
@@ -3394,8 +3394,8 @@ export default function ProductsPage() {
             className="px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed border border-red-700 rounded-lg text-white text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer select-none shrink-0 shadow-sm"
             title={
               selectedCategoryFilter === 'all'
-                ? `Delete all ${products.length} game products from data.json`
-                : `Delete all products in "${getCategoryName(Number(selectedCategoryFilter))}" from data.json`
+                ? `Delete all ${products.length} game products`
+                : `Delete all products in "${getCategoryName(Number(selectedCategoryFilter))}"`
             }
           >
             <span>🗑️</span>
@@ -3943,7 +3943,7 @@ export default function ProductsPage() {
                 onClick={handleConfirmDeleteSelected}
                 disabled={deletingProducts}
                 className="inline-flex items-center gap-2 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-bold text-white transition-all cursor-pointer shadow-md shadow-red-200 select-none"
-                title={`Delete ${selectedProductIds.size} selected products from data.json`}
+                title={`Delete ${selectedProductIds.size} selected products`}
               >
                 <span>🗑️</span>
                 <span>Delete Selected ({selectedProductIds.size})</span>
@@ -4401,7 +4401,7 @@ export default function ProductsPage() {
                       ? `ALL ${products.length} product listing(s)`
                       : `all ${products.filter(p => p.categoryId === deleteAllTarget).length} product listing(s) for ${getCategoryName(deleteAllTarget)}`}
                   </strong>{' '}
-                  from the data file (<code className="bg-slate-100 px-1 py-0.5 rounded text-xs font-mono text-slate-800">data/data.json</code>)?
+                  from the database?
                 </p>
                 <p className="text-xs text-red-500 font-semibold mt-2">
                   ⚠️ This operation cannot be undone!

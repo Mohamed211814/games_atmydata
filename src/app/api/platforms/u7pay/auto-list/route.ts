@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { readData, writeData } from '@/lib/db';
+import { readData, updateData } from '@/lib/db';
+import { logActivity } from '@/lib/activity';
 import { PlatformSell } from '@/types';
 
 type U7CreateOfferResponse = {
@@ -348,14 +349,25 @@ export async function POST(request: Request) {
           : [updatedU7, ...platforms],
     };
 
-    data.products[productIndex] = updatedProduct;
-    writeData(data);
+    // The platform API calls above take a while: write only this platform row into
+    // fresh data so other edits made in the meantime are kept.
+    const savedProduct = updateData((fresh) => {
+      const freshProduct = fresh.products.find((p) => p.id === product.id);
+      if (!freshProduct) return updatedProduct;
+      const list = freshProduct.platformSellList || [];
+      const rowIndex = list.findIndex((p) => ['u7pay', 'u7buy'].includes(p.platform.toLowerCase()));
+      freshProduct.platformSellList = rowIndex >= 0
+        ? list.map((p, i) => (i === rowIndex ? updatedU7 : p))
+        : [updatedU7, ...list];
+      return freshProduct;
+    });
+    logActivity('listing', `Listed "${product.title}" on U7Pay (offer ${updatedU7.offerId || 'n/a'})`, product.id);
 
     return NextResponse.json({
       success: true,
       offerId: rowOfferId,
       listingLink: updatedU7.link,
-      product: updatedProduct,
+      product: savedProduct,
       message: rowOfferId ? `Product listed on U7Pay. Offer ID: ${rowOfferId}` : 'Product listed on U7Pay.',
     });
   } catch (error) {

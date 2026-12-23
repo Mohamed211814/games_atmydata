@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { readData, writeData } from '@/lib/db';
+import { readData, updateData } from '@/lib/db';
+import { logActivity } from '@/lib/activity';
 import { PlatformSell } from '@/types';
 
 type G2GCreateOfferResponse = {
@@ -314,13 +315,24 @@ export async function POST(request: Request) {
           : [updatedG2G, ...platforms],
     };
 
-    data.products[productIndex] = updatedProduct;
-    writeData(data);
+    // The platform API calls above take a while: write only this platform row into
+    // fresh data so other edits made in the meantime are kept.
+    const savedProduct = updateData((fresh) => {
+      const freshProduct = fresh.products.find((p) => p.id === product.id);
+      if (!freshProduct) return updatedProduct;
+      const list = freshProduct.platformSellList || [];
+      const rowIndex = list.findIndex((p) => p.platform.toLowerCase() === 'g2g');
+      freshProduct.platformSellList = rowIndex >= 0
+        ? list.map((p, i) => (i === rowIndex ? updatedG2G : p))
+        : [updatedG2G, ...list];
+      return freshProduct;
+    });
+    logActivity('listing', `Listed "${product.title}" on G2G (offer ${updatedG2G.offerId || 'n/a'})`, product.id);
 
     return NextResponse.json({
       success: true,
       offerId,
-      product: updatedProduct,
+      product: savedProduct,
       message: `Product listed on G2G. Offer ID: ${offerId}`,
       debug: {
         deliveryMethodUsed: deliveryMethodId,

@@ -50,3 +50,6 @@ next-env.d.ts
 /data/data.json
 /data/data.json.*.tmp
 /data/backups/
+/data/app.db
+/data/app.db-*
+/data/data.json.imported-*

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readData, writeData } from '@/lib/db';
+import { logActivity } from '@/lib/activity';
 import { Product, PlatformSell } from '@/types';
 
 // Marketplaces no longer used. Their listings are dropped from stored products.
@@ -83,7 +84,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado } = body;
+    const { title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado, supplierSource, supplierSeller } = body;
 
     // Validation
     if (images !== undefined && !Array.isArray(images)) {
@@ -217,10 +218,14 @@ export async function POST(request: Request) {
       isInProdG2G: isInProdG2G === true,
       isInProdZ2U: isInProdZ2U === true,
       isInProdEldorado: isInProdEldorado === true,
+      createdAt: new Date().toISOString(),
+      supplierSource: typeof supplierSource === 'string' && supplierSource.trim() ? supplierSource.trim() : undefined,
+      supplierSeller: typeof supplierSeller === 'string' && supplierSeller.trim() ? supplierSeller.trim() : undefined,
     };
 
     data.products.push(newProduct);
     writeData(data);
+    logActivity('product', `Added "${newProduct.title}" (buy $${newProduct.priceBuy}, sell $${newProduct.priceSell})`, newProduct.id);
 
     return NextResponse.json(newProduct, { status: 201 });
   } catch (error) {
@@ -382,6 +387,13 @@ export async function PUT(request: Request) {
     data.products[productIndex] = updatedProduct;
     writeData(data);
 
+    const changes: string[] = [];
+    if (oldProduct.priceSell !== updatedProduct.priceSell) changes.push(`sell price $${oldProduct.priceSell} → $${updatedProduct.priceSell}`);
+    if (oldProduct.priceBuy !== updatedProduct.priceBuy) changes.push(`buy price $${oldProduct.priceBuy} → $${updatedProduct.priceBuy}`);
+    if ((oldProduct.count ?? 0) !== updatedProduct.count) changes.push(`stock ${oldProduct.count ?? 0} → ${updatedProduct.count}`);
+    if (oldProduct.title !== updatedProduct.title) changes.push('title');
+    logActivity('product', `Edited "${updatedProduct.title}"${changes.length ? `: ${changes.join(', ')}` : ''}`, updatedProduct.id);
+
     return NextResponse.json(updatedProduct);
   } catch (error) {
     console.error('PUT products error:', error);
@@ -424,6 +436,7 @@ export async function DELETE(request: Request) {
 
     const deletedCount = initialCount - data.products.length;
     writeData(data);
+    if (deletedCount > 0) logActivity('product', `Deleted ${deletedCount} product(s)`);
 
     return NextResponse.json({
       success: true,

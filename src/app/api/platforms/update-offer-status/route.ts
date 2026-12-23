@@ -1,116 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readData } from '@/lib/db';
-import crypto from 'crypto';
-
-function parseJsonRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
-
-async function updateG2GOfferAvailableQuantity(
-  offerId: string,
-  sellerId: string,
-  apiKey: string,
-  secretKey: string
-) {
-  const timestamp = Date.now().toString();
-  // Use v2 endpoint per official G2G Postman collection
-  const canonicalUrl = `/v2/offers/${offerId}`;
-  const canonicalString = canonicalUrl + apiKey + sellerId + timestamp;
-
-  const signature = crypto
-    .createHmac('sha256', secretKey)
-    .update(canonicalString)
-    .digest('hex');
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'g2g-api-key': apiKey,
-    'g2g-timestamp': timestamp,
-    'g2g-signature': signature,
-    'g2g-user-id': sellerId,
-    'g2g-userid': sellerId,
-  };
-
-  try {
-    const url = `https://open-api.g2g.com/v2/offers/${encodeURIComponent(offerId)}`;
-    const payload = { api_qty: 0 };
-    console.log(`[UpdateOfferStatus] Dispatching G2G v2 PATCH api_qty=0: URL="${url}", payload=${JSON.stringify(payload)}`);
-    const response = await fetch(url, {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify(payload),
-    });
-
-    const text = await response.text();
-    console.log(`[UpdateOfferStatus] G2G v2 PATCH response: ${response.status}. Body:`, text);
-    return { status: response.status, body: text };
-  } catch (err) {
-    console.error(`[UpdateOfferStatus] G2G v2 PATCH request failed for offer ID ${offerId}:`, err);
-    return { error: err };
-  }
-}
-
-
-async function updateU7BuyOfferStatus(offerId: string, appId: string, apiKey: string, status: 'active' | 'inactive') {
-  const url = `https://openapi.u7buy.com/prod-api/open-api/offer_common/status`;
-  const credentials = Buffer.from(`${appId.trim()}:${apiKey.trim()}`).toString('base64');
-  const headers = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'Authorization': `Basic ${credentials}`,
-  };
-
-  const statusNum = status === 'active' ? 1 : 0;
-
-  try {
-    console.log(`[UpdateOfferStatus] Attempting status update on U7Buy for offer ID: ${offerId} to: ${status} (status: ${statusNum}) using "Game Service"...`);
-    const response = await fetch(url, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify([
-        {
-          offerId: offerId.trim(),
-          businessType: 'Game Service',
-          status: statusNum,
-        }
-      ]),
-    });
-
-    const text = await response.text();
-    console.log(`[UpdateOfferStatus] U7Buy Response for "Game Service": status=${response.status}, body=`, text);
-
-    const parsed = parseJsonRecord(text);
-
-    if (response.ok && parsed.code === 200) {
-      return { status: response.status, body: text };
-    }
-
-    console.log(`[UpdateOfferStatus] "Game Service" update attempt failed or returned code ${parsed.code}. Retrying with "Digital Product"...`);
-    const retryResponse = await fetch(url, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify([
-        {
-          offerId: offerId.trim(),
-          businessType: 'Digital Product',
-          status: statusNum,
-        }
-      ]),
-    });
-
-    const retryText = await retryResponse.text();
-    console.log(`[UpdateOfferStatus] U7Buy Response for "Digital Product": status=${retryResponse.status}, body=`, retryText);
-    return { status: retryResponse.status, body: retryText };
-  } catch (err) {
-    console.error(`[UpdateOfferStatus] U7Buy Request failed for offer ID ${offerId}:`, err);
-    return { error: err };
-  }
-}
+import { logActivity } from '@/lib/activity';
+import { parseJsonRecord, updateG2GOfferAvailableQuantity, updateU7BuyOfferStatus } from '@/lib/platformActions';
 
 export async function POST(request: Request) {
   try {
@@ -186,6 +77,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: errorMsg }, { status: result.status });
       }
       console.log(`[UpdateOfferStatus] G2G offer api_qty updated successfully. Status code: ${result.status}`);
+      logActivity('listing', `G2G offer ${offerId} quantity set to 0`);
       return NextResponse.json({
         success: true,
         status: result.status,
@@ -224,6 +116,7 @@ export async function POST(request: Request) {
       }
 
       console.log(`[UpdateOfferStatus] U7Buy status updated successfully. Status code: ${result.status}`);
+      logActivity('listing', `U7Pay offer ${offerId} set to ${status}`);
       return NextResponse.json({
         success: true,
         status: result.status,

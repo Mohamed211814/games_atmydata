@@ -51,6 +51,10 @@ export interface Product {
   isInProdG2G?: boolean; // Whether this product is in production for G2G
   isInProdZ2U?: boolean; // Whether this product is in production for Z2U
   isInProdEldorado?: boolean; // Whether this product is in production for Eldorado
+  createdAt?: string; // ISO time the product was added (older products: derived from id)
+  supplierSource?: string; // Where the account was bought, e.g. "FunPay" or "Eldorado"
+  supplierSeller?: string; // Seller name on the supplier marketplace
+  supplierProblem?: string; // Set when the bought account turned out bad (reason)
 }
 
 export interface PlatformConfig {
@@ -65,4 +69,81 @@ export interface DataSchema {
   categories: Category[];
   products: Product[];
   platformConfigs?: PlatformConfig[];
+}
+
+export interface Sale {
+  id: number;
+  productId: number | null;
+  productTitle: string;
+  categoryId: number | null;
+  platform: string; // where it sold
+  salePrice: number;
+  feePercent: number;
+  feeAmount: number;
+  buyCost: number;
+  profit: number;
+  soldAt: string; // ISO date-time
+  supplierSource?: string;
+  supplierSeller?: string;
+  accountProblem?: boolean; // buyer reported a problem with the account
+  note?: string;
+}
+
+export interface PricingSettings {
+  mode: 'multiplier' | 'margin';
+  multiplier: number; // sell = buy x multiplier
+  marginPercent: number; // profit after fees, as % of buy price
+  rounding: 'none' | '99' | 'whole';
+}
+
+export interface AppSettings {
+  platformFees: Record<string, number>; // percent fee per selling platform
+  feesConfigured: boolean;
+  pricing: PricingSettings;
+  jobs: {
+    stockSyncMinutes: number; // 0 = off
+    buyLinkCheckMinutes: number;
+    savedSearchMinutes: number;
+  };
+  autoPauseOnSupplierLoss: boolean;
+  staleDays: number; // unsold for longer than this is flagged
+}
+
+export interface ActivityEntry {
+  id: number;
+  at: string;
+  type: string;
+  message: string;
+  productId: number | null;
+}
+
+export interface SavedSearch {
+  id: number;
+  name: string;
+  source: 'funpay' | 'eldorado';
+  url: string;
+  gameName: string;
+  keyword: string;
+  excludeKeywords: string;
+  minPrice: string;
+  maxPrice: string;
+  minRating: string;
+  minSales: string;
+  instantOnly: boolean;
+  compareEldoradoGameUrl?: string; // when set, only alert on deals vs Eldorado market
+  minMarginPercent?: number;
+  enabled: boolean;
+  createdAt: string;
+  lastRunAt?: string;
+}
+
+export interface AppAlert {
+  id: number;
+  at: string;
+  kind: 'deal' | 'supplier_lost' | 'job_error' | 'info';
+  title: string;
+  message: string;
+  link: string | null;
+  productId: number | null;
+  seen: boolean;
 }

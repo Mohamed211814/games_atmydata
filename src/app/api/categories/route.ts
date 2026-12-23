@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readData, writeData } from '@/lib/db';
+import { logActivity } from '@/lib/activity';
 import { Category } from '@/types';
 
 export async function GET() {
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
 
     data.categories.push(newCategory);
     writeData(data);
+    logActivity('category', `Added category "${newCategory.name}"`);
 
     return NextResponse.json(newCategory, { status: 201 });
   } catch (error) {

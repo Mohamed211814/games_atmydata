@@ -94,7 +94,7 @@ export default function CategoriesPage() {
       return;
     }
 
-    if (!window.confirm(`Are you sure you want to delete ALL ${gameCount} product listing(s) for "${catName}" from data.json?`)) {
+    if (!window.confirm(`Are you sure you want to delete ALL ${gameCount} product listing(s) for "${catName}"?`)) {
       return;
     }
 
