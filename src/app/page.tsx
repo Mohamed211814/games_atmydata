@@ -5,6 +5,7 @@ import { Product, Category, PlatformSell } from '@/types';
 import { useRouter } from 'next/navigation';
 import Select, { StylesConfig } from 'react-select';
 import RecordSaleModal from '@/components/RecordSaleModal';
+import BulkActions from '@/components/BulkActions';
 
 // Custom styling for react-select components to match the flat border style
 const customSelectStyles: StylesConfig<any, false> = {
@@ -3947,7 +3948,7 @@ export default function ProductsPage() {
             </div>
 
             {/* G2G Upload & Bulk Delete button row */}
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleOpenG2GBulkModal}
@@ -3968,6 +3969,20 @@ export default function ProductsPage() {
                 <span>🗑️</span>
                 <span>Delete Selected ({selectedProductIds.size})</span>
               </button>
+
+              <div className="ml-auto">
+                <BulkActions
+                  ids={Array.from(selectedProductIds)}
+                  onUpdated={(updated, message) => {
+                    const byId = new Map(updated.map((u) => [u.id, u]));
+                    setProducts((prev) => prev.map((p) => byId.get(p.id) || p));
+                    setSuccessMsg(message);
+                    setTimeout(() => setSuccessMsg(null), 5000);
+                    setError(null);
+                  }}
+                  onError={(message) => setError(message)}
+                />
+              </div>
             </div>
 
             {/* Panel Body */}
