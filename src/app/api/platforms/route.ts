@@ -25,8 +25,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'API key is required' }, { status: 400 });
     }
     const nameLower = name.toLowerCase();
-    const isPlayhubOrU7 = nameLower === 'playhub' || nameLower === 'u7pay' || nameLower === 'u7buy';
-    if (!isPlayhubOrU7 && (!secretKey || typeof secretKey !== 'string' || secretKey.trim() === '')) {
+    const isU7 = nameLower === 'u7pay' || nameLower === 'u7buy';
+    if (!isU7 && (!secretKey || typeof secretKey !== 'string' || secretKey.trim() === '')) {
       return NextResponse.json({ error: 'Secret key is required' }, { status: 400 });
     }
 

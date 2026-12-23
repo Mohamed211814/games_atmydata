@@ -29,10 +29,6 @@ export interface PlatformSell {
   u7DeliveryType?: string;
   u7DeliveryTime?: string;
   u7SpuAttrList?: { spuAttributeIdA: string; spuAttributeIdB?: string }[];
-  playhubCategoryId?: number;
-  playhubGameId?: number;
-  playhubGameProperties?: string;
-  playhubIsAutoDelivery?: boolean;
 }
 
 export interface Product {
@@ -55,7 +51,6 @@ export interface Product {
   isInProdG2G?: boolean; // Whether this product is in production for G2G
   isInProdZ2U?: boolean; // Whether this product is in production for Z2U
   isInProdEldorado?: boolean; // Whether this product is in production for Eldorado
-  isInProdPlayhub?: boolean; // Whether this product is in production for Playhub
 }
 
 export interface PlatformConfig {

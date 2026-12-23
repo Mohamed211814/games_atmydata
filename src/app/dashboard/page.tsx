@@ -125,15 +125,6 @@ export default function DashboardPage() {
         border: 'border-purple-200'
       };
     }
-    if (name.includes('playhub')) {
-      return {
-        stroke: 'stroke-pink-500 hover:stroke-pink-400',
-        bg: 'bg-pink-500',
-        text: 'text-pink-600',
-        lightBg: 'bg-pink-50',
-        border: 'border-pink-200'
-      };
-    }
     return {
       stroke: 'stroke-slate-500 hover:stroke-slate-400',
       bg: 'bg-slate-500',

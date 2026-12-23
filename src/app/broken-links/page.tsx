@@ -21,7 +21,6 @@ export default function BrokenLinksPage() {
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [checkResults, setCheckResults] = useState<CheckedLink[]>([]);
   const [hasRunCheck, setHasRunCheck] = useState(false);
-  const [deactivatingPlayhubId, setDeactivatingPlayhubId] = useState<number | null>(null);
 
   const fetchProducts = useCallback(async () => {
     try {
@@ -144,34 +143,6 @@ export default function BrokenLinksPage() {
       setError(err instanceof Error ? err.message : 'Failed to update');
     } finally {
       setFixingId(null);
-    }
-  };
-
-  const handleDeactivatePlayhub = async (product: Product) => {
-    const playhubPlatform = (product.platformSellList || []).find(
-      (p) => p.platform.toLowerCase() === 'playhub'
-    );
-    const offerId = playhubPlatform?.offerId?.trim();
-    if (!offerId) return;
-
-    if (!confirm(`Set Playhub offer "${offerId}" to INACTIVE for "${product.title}"?`)) return;
-
-    setDeactivatingPlayhubId(product.id);
-    setError(null);
-    try {
-      const res = await fetch('/api/platforms/update-offer-status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'Playhub', offerId, status: 'inactive' }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to deactivate Playhub offer');
-      setSuccessMsg(`Playhub offer for "${product.title}" set to inactive.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to deactivate Playhub offer');
-    } finally {
-      setDeactivatingPlayhubId(null);
     }
   };
 
@@ -518,34 +489,6 @@ export default function BrokenLinksPage() {
                       </svg>
                       Mute
                     </button>
-
-                    {/* Playhub deactivate — only shown when product has a Playhub offerId */}
-                    {(() => {
-                      const playhubOfferId = (product.platformSellList || [])
-                        .find((p) => p.platform.toLowerCase() === 'playhub')
-                        ?.offerId?.trim();
-                      if (!playhubOfferId) return null;
-                      const isDeactivating = deactivatingPlayhubId === product.id;
-                      return (
-                        <button
-                          type="button"
-                          id={`playhub-off-${product.id}`}
-                          onClick={() => handleDeactivatePlayhub(product)}
-                          disabled={isDeactivating || isActing}
-                          title={`Set Playhub offer ${playhubOfferId} to inactive`}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50 transition-colors"
-                        >
-                          {isDeactivating ? (
-                            <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          ) : (
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                            </svg>
-                          )}
-                          Set Offer OFF
-                        </button>
-                      );
-                    })()}
                   </div>
                 </div>
               </div>

@@ -56,31 +56,6 @@ async function updateG2GOfferAvailableQuantity(
 }
 
 
-async function updatePlayhubOfferStatus(offerId: string, apiKey: string, status: 'active' | 'inactive') {
-  const url = `https://api.playhub.com/api/market/seller/offer/${offerId}/status`;
-  try {
-    console.log(`[UpdateOfferStatus] Sending Playhub PATCH status update for offer ID: ${offerId} to: ${status}...`);
-    const response = await fetch(url, {
-      method: 'PATCH',
-      headers: {
-        'accept': 'application/json',
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey.trim()}`,
-        'X-CSRF-TOKEN': '',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
-      body: JSON.stringify({ status }),
-    });
-
-    const text = await response.text();
-    console.log(`[UpdateOfferStatus] Playhub PATCH status response status: ${response.status}. Body:`, text);
-    return { status: response.status, body: text };
-  } catch (err) {
-    console.error(`[UpdateOfferStatus] Playhub PATCH status request failed for offer ID ${offerId}:`, err);
-    return { error: err };
-  }
-}
-
 async function updateU7BuyOfferStatus(offerId: string, appId: string, apiKey: string, status: 'active' | 'inactive') {
   const url = `https://openapi.u7buy.com/prod-api/open-api/offer_common/status`;
   const credentials = Buffer.from(`${appId.trim()}:${apiKey.trim()}`).toString('base64');
@@ -223,44 +198,6 @@ export async function POST(request: Request) {
     if (!status || (status !== 'active' && status !== 'inactive')) {
       console.warn(`[UpdateOfferStatus] Validation failed: status "${status}" is invalid`);
       return NextResponse.json({ error: 'Status must be either "active" or "inactive"' }, { status: 400 });
-    }
-
-    // Playhub logic
-    if (platKey === 'playhub') {
-      console.log(`[UpdateOfferStatus] Dispatching Playhub PATCH status request to: ${status} for offer ID: ${offerId}...`);
-      const result = await updatePlayhubOfferStatus(offerId.trim(), config.apiKey, status);
-      if ('error' in result) {
-        console.error(`[UpdateOfferStatus] Playhub communication error:`, result.error);
-        return NextResponse.json({ error: 'Failed to communicate with Playhub API' }, { status: 500 });
-      }
-      if (result.status === 401) {
-        console.warn(`[UpdateOfferStatus] Playhub API authentication failed (401)`);
-        return NextResponse.json({
-          error: 'Playhub API authentication failed (401: Unauthenticated). Your Bearer Token is incorrect or expired. Please update it on the Selling Platforms configuration page.'
-        }, { status: 401 });
-      }
-      if (result.status === 404) {
-        console.warn(`[UpdateOfferStatus] Playhub offer not found/already deleted (404)`);
-        return NextResponse.json({
-          error: 'Offer already deleted or not found on Playhub.'
-        }, { status: 404 });
-      }
-      if (result.status >= 400) {
-        let errorMsg = `Playhub API responded with status ${result.status}`;
-        const parsed = parseJsonRecord(result.body);
-        if (typeof parsed.message === 'string') errorMsg += `: ${parsed.message}`;
-        else if (typeof parsed.error === 'string') errorMsg += `: ${parsed.error}`;
-        else if (result.body) errorMsg += `: ${result.body}`;
-        console.warn(`[UpdateOfferStatus] Playhub API error response: ${errorMsg}`);
-        return NextResponse.json({ error: errorMsg }, { status: result.status });
-      }
-      console.log(`[UpdateOfferStatus] Playhub status updated successfully. Status code: ${result.status}`);
-      return NextResponse.json({
-        success: true,
-        status: result.status,
-        body: result.body,
-        message: `Successfully updated Playhub offer status to ${status}.`
-      });
     }
 
     // U7Buy / U7Pay logic

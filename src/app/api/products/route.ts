@@ -2,18 +2,41 @@ import { NextResponse } from 'next/server';
 import { readData, writeData } from '@/lib/db';
 import { Product, PlatformSell } from '@/types';
 
+// Marketplaces no longer used. Their listings are dropped from stored products.
+const REMOVED_PLATFORMS = ['playhub', 'playerauctions'];
+
+function isRemovedPlatform(name: string): boolean {
+  return REMOVED_PLATFORMS.includes(name.toLowerCase().replace(/\s+/g, ''));
+}
+
+function stripRemovedPlatforms(product: Product): { product: Product, changed: boolean } {
+  const legacy = product as Product & { isInProdPlayhub?: boolean };
+  const list = product.platformSellList || [];
+  const kept = list.filter(p => !isRemovedPlatform(p.platform));
+  const hasLegacyFlag = 'isInProdPlayhub' in legacy;
+  if (kept.length === list.length && !hasLegacyFlag) return { product, changed: false };
+
+  const { isInProdPlayhub: _dropped, ...rest } = legacy;
+  void _dropped;
+  return {
+    product: { ...rest, platformSellList: product.platformSellList ? kept : product.platformSellList },
+    changed: true,
+  };
+}
+
 function migrateProducts(products: Product[]): { migrated: Product[], changed: boolean } {
   let changed = false;
-  const migrated = products.map(product => {
+  const migrated = products.map(original => {
+    const stripped = stripRemovedPlatforms(original);
+    if (stripped.changed) changed = true;
+    const product = stripped.product;
     const g2gPlat = (product.platformSellList || []).find(p => p.platform.toLowerCase() === 'g2g');
     const z2uPlat = (product.platformSellList || []).find(p => p.platform.toLowerCase() === 'z2u');
     const eldoradoPlat = (product.platformSellList || []).find(p => p.platform.toLowerCase() === 'eldorado');
-    const playhubPlat = (product.platformSellList || []).find(p => p.platform.toLowerCase() === 'playhub');
 
     const hasG2GId = g2gPlat && g2gPlat.offerId && g2gPlat.offerId.trim() !== '';
     const hasZ2UId = z2uPlat && (z2uPlat.offerId && z2uPlat.offerId.trim() !== '' || z2uPlat.link && z2uPlat.link.trim() !== '');
     const hasEldoradoId = eldoradoPlat && (eldoradoPlat.offerId && eldoradoPlat.offerId.trim() !== '' || eldoradoPlat.link && eldoradoPlat.link.trim() !== '');
-    const hasPlayhubId = playhubPlat && playhubPlat.offerId && playhubPlat.offerId.trim() !== '';
 
     let updated = false;
     let newProduct = { ...product };
@@ -30,10 +53,6 @@ function migrateProducts(products: Product[]): { migrated: Product[], changed: b
       newProduct.isInProdEldorado = newProduct.isInProd === true || !!hasEldoradoId;
       updated = true;
     }
-    if (newProduct.isInProdPlayhub === undefined) {
-      newProduct.isInProdPlayhub = newProduct.isInProd === true || !!hasPlayhubId;
-      updated = true;
-    }
 
     if (updated) {
       changed = true;
@@ -47,8 +66,11 @@ export async function GET() {
   try {
     const data = readData();
     const { migrated, changed } = migrateProducts(data.products || []);
-    if (changed) {
+    const configs = data.platformConfigs || [];
+    const keptConfigs = configs.filter(c => !isRemovedPlatform(c.name));
+    if (changed || keptConfigs.length !== configs.length) {
       data.products = migrated;
+      if (data.platformConfigs) data.platformConfigs = keptConfigs;
       writeData(data);
     }
     return NextResponse.json(migrated);
@@ -61,7 +83,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado, isInProdPlayhub } = body;
+    const { title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado } = body;
 
     // Validation
     if (images !== undefined && !Array.isArray(images)) {
@@ -97,9 +119,6 @@ export async function POST(request: Request) {
     if (isInProdEldorado !== undefined && typeof isInProdEldorado !== 'boolean') {
       return NextResponse.json({ error: 'Eldorado in production status must be a boolean' }, { status: 400 });
     }
-    if (isInProdPlayhub !== undefined && typeof isInProdPlayhub !== 'boolean') {
-      return NextResponse.json({ error: 'Playhub in production status must be a boolean' }, { status: 400 });
-    }
     if (!title || typeof title !== 'string' || title.trim() === '') {
       return NextResponse.json({ error: 'Product title is required' }, { status: 400 });
     }
@@ -126,6 +145,7 @@ export async function POST(request: Request) {
       if (!p.platform || typeof p.platform !== 'string' || p.platform.trim() === '') {
         return NextResponse.json({ error: 'Each platform must have a name' }, { status: 400 });
       }
+      if (isRemovedPlatform(p.platform)) continue;
       validatedPlatforms.push({
         platform: p.platform.trim(),
         link: p.link && typeof p.link === 'string' ? p.link.trim() : '',
@@ -166,23 +186,6 @@ export async function POST(request: Request) {
                 spuAttributeIdB: attr.spuAttributeIdB ? String(attr.spuAttributeIdB).trim() : '',
               }))
           : undefined,
-        playhubCategoryId: typeof p.playhubCategoryId === 'number' ? p.playhubCategoryId : undefined,
-        playhubGameId: typeof p.playhubGameId === 'number' ? p.playhubGameId : undefined,
-        playhubGameProperties: typeof p.playhubGameProperties === 'string' ? p.playhubGameProperties.trim() : undefined,
-        playhubIsAutoDelivery: typeof p.playhubIsAutoDelivery === 'boolean' ? p.playhubIsAutoDelivery : undefined,
-      });
-    }
-
-    // Ensure Playhub is always present in validatedPlatforms
-    const hasPlayhub = validatedPlatforms.some(p => p.platform.toLowerCase() === 'playhub');
-    if (!hasPlayhub) {
-      validatedPlatforms.push({
-        platform: 'Playhub',
-        link: '',
-        isSell: false,
-        countSell: 0,
-        priceSell: priceSell || 0,
-        offerId: ''
       });
     }
 
@@ -214,7 +217,6 @@ export async function POST(request: Request) {
       isInProdG2G: isInProdG2G === true,
       isInProdZ2U: isInProdZ2U === true,
       isInProdEldorado: isInProdEldorado === true,
-      isInProdPlayhub: isInProdPlayhub === true,
     };
 
     data.products.push(newProduct);
@@ -230,7 +232,7 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   try {
     const body = await request.json();
-    const { id, title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado, isInProdPlayhub } = body;
+    const { id, title, description, priceSell, priceBuy, categoryId, platformSellList, image, images, buyLink, sellInfo, count, isPublished, isCheckAllTime, isBuyLinkBroken, isInProd, isInProdG2G, isInProdZ2U, isInProdEldorado } = body;
 
     // Validation
     if (images !== undefined && !Array.isArray(images)) {
@@ -266,9 +268,6 @@ export async function PUT(request: Request) {
     if (isInProdEldorado !== undefined && typeof isInProdEldorado !== 'boolean') {
       return NextResponse.json({ error: 'Eldorado in production status must be a boolean' }, { status: 400 });
     }
-    if (isInProdPlayhub !== undefined && typeof isInProdPlayhub !== 'boolean') {
-      return NextResponse.json({ error: 'Playhub in production status must be a boolean' }, { status: 400 });
-    }
     if (!id || typeof id !== 'number') {
       return NextResponse.json({ error: 'Product ID is required for update' }, { status: 400 });
     }
@@ -298,6 +297,7 @@ export async function PUT(request: Request) {
       if (!p.platform || typeof p.platform !== 'string' || p.platform.trim() === '') {
         return NextResponse.json({ error: 'Each platform must have a name' }, { status: 400 });
       }
+      if (isRemovedPlatform(p.platform)) continue;
       validatedPlatforms.push({
         platform: p.platform.trim(),
         link: p.link && typeof p.link === 'string' ? p.link.trim() : '',
@@ -338,10 +338,6 @@ export async function PUT(request: Request) {
                 spuAttributeIdB: attr.spuAttributeIdB ? String(attr.spuAttributeIdB).trim() : '',
               }))
           : undefined,
-        playhubCategoryId: typeof p.playhubCategoryId === 'number' ? p.playhubCategoryId : undefined,
-        playhubGameId: typeof p.playhubGameId === 'number' ? p.playhubGameId : undefined,
-        playhubGameProperties: typeof p.playhubGameProperties === 'string' ? p.playhubGameProperties.trim() : undefined,
-        playhubIsAutoDelivery: typeof p.playhubIsAutoDelivery === 'boolean' ? p.playhubIsAutoDelivery : undefined,
       });
     }
 
@@ -360,26 +356,9 @@ export async function PUT(request: Request) {
 
     const oldProduct = data.products[productIndex];
 
-    // Ensure Playhub is always present in validatedPlatforms
-    const hasPlayhub = validatedPlatforms.some(p => p.platform.toLowerCase() === 'playhub');
-    if (!hasPlayhub) {
-      const oldPlayhub = (oldProduct.platformSellList || []).find(p => p.platform.toLowerCase() === 'playhub');
-      validatedPlatforms.push(oldPlayhub ? {
-        ...oldPlayhub,
-        isSell: false
-      } : {
-        platform: 'Playhub',
-        link: '',
-        isSell: false,
-        countSell: 0,
-        priceSell: priceSell || 0,
-        offerId: ''
-      });
-    }
-
     // Update local database only — platform actions are managed manually by the user
     const updatedProduct: Product = {
-      ...oldProduct,
+      ...stripRemovedPlatforms(oldProduct).product,
       title: title.trim(),
       description: description.trim(),
       priceSell,
@@ -398,7 +377,6 @@ export async function PUT(request: Request) {
       isInProdG2G: isInProdG2G === true,
       isInProdZ2U: isInProdZ2U === true,
       isInProdEldorado: isInProdEldorado === true,
-      isInProdPlayhub: isInProdPlayhub === true,
     };
 
     data.products[productIndex] = updatedProduct;

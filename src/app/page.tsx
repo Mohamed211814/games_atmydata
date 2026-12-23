@@ -199,7 +199,6 @@ export default function ProductsPage() {
   const [isInProdG2G, setIsInProdG2G] = useState(false);
   const [isInProdZ2U, setIsInProdZ2U] = useState(false);
   const [isInProdEldorado, setIsInProdEldorado] = useState(false);
-  const [isInProdPlayhub, setIsInProdPlayhub] = useState(false);
   const [rawListingDetails, setRawListingDetails] = useState('');
   const [generatingListing, setGeneratingListing] = useState(false);
   const [selectedGalleryProduct, setSelectedGalleryProduct] = useState<Product | null>(null);
@@ -221,8 +220,7 @@ export default function ProductsPage() {
     { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
     { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
     { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-    { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-    { platform: 'Playhub', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
+    { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
   ]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -234,7 +232,7 @@ export default function ProductsPage() {
   const [sellingFilter, setSellingFilter] = useState<'all' | 'selling' | 'not_selling'>('all');
   const [inProdFilter, setInProdFilter] = useState<'all' | 'in_production' | 'not_in_production'>('all');
   const [buyLinkFilter, setBuyLinkFilter] = useState<'all' | 'working' | 'broken'>('all');
-  const [listedFilter, setListedFilter] = useState<'all' | 'has_g2g' | 'no_g2g' | 'has_playhub' | 'no_playhub' | 'has_g2g_or_playhub' | 'no_g2g_nor_playhub'>('all');
+  const [listedFilter, setListedFilter] = useState<'all' | 'has_g2g' | 'no_g2g'>('all');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -244,7 +242,6 @@ export default function ProductsPage() {
   const [removedSourceLinks, setRemovedSourceLinks] = useState<RemovedSourceLink[]>([]);
   const [autoListingG2G, setAutoListingG2G] = useState(false);
   const [autoListingU7Pay, setAutoListingU7Pay] = useState(false);
-  const [autoListingPlayhub, setAutoListingPlayhub] = useState(false);
 
   // Excel generation state
   const [selectedProductIds, setSelectedProductIds] = useState<Set<number>>(new Set());
@@ -254,15 +251,6 @@ export default function ProductsPage() {
   const [excelAdditionalInfo, setExcelAdditionalInfo] = useState('');
   const [generatingExcel, setGeneratingExcel] = useState(false);
   const [excelError, setExcelError] = useState<string | null>(null);
-
-  // Playhub ID Sync modal state
-  const [showPlayhubSyncModal, setShowPlayhubSyncModal] = useState(false);
-  const [playhubSyncFile, setPlayhubSyncFile] = useState<File | null>(null);
-  const [playhubSyncResults, setPlayhubSyncResults] = useState<{ title: string; offerId: string; matched: boolean; productId?: number }[]>([]);
-  const [playhubSyncLoading, setPlayhubSyncLoading] = useState(false);
-  const [playhubSyncError, setPlayhubSyncError] = useState<string | null>(null);
-  const [playhubSyncApplying, setPlayhubSyncApplying] = useState(false);
-  const [playhubSyncSuccess, setPlayhubSyncSuccess] = useState<string | null>(null);
 
   // ── G2G Bulk Upload modal state ──
   type G2GAttrGroup = { groupId: string; groupName: string; parentAttributeId?: string; options: { id: string; name: string }[]; isRequired?: boolean };
@@ -628,153 +616,6 @@ export default function ProductsPage() {
       setGeneratingExcel(false);
     }
   };
-  // Parse Playhub CSV and match against product titles
-  const handlePlayhubSyncParse = async () => {
-    if (!playhubSyncFile) {
-      setPlayhubSyncError('Please select a CSV file first.');
-      return;
-    }
-    setPlayhubSyncLoading(true);
-    setPlayhubSyncError(null);
-    setPlayhubSyncResults([]);
-    setPlayhubSyncSuccess(null);
-    try {
-      const text = await playhubSyncFile.text();
-      // Parse CSV — handle quoted fields with newlines inside them
-      const parseCSVRow = (row: string): string[] => {
-        const result: string[] = [];
-        let current = '';
-        let inQuotes = false;
-        for (let i = 0; i < row.length; i++) {
-          const ch = row[i];
-          if (ch === '"') {
-            if (inQuotes && row[i + 1] === '"') { current += '"'; i++; }
-            else { inQuotes = !inQuotes; }
-          } else if (ch === ',' && !inQuotes) {
-            result.push(current.trim()); current = '';
-          } else {
-            current += ch;
-          }
-        }
-        result.push(current.trim());
-        return result;
-      };
-
-      // Split into rows respecting quoted newlines
-      const rows: string[] = [];
-      let current = '';
-      let inQuotes = false;
-      for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (ch === '"') {
-          if (inQuotes && text[i + 1] === '"') { current += '"'; i++; }
-          else { inQuotes = !inQuotes; current += ch; }
-        } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
-          if (ch === '\r' && text[i + 1] === '\n') i++;
-          if (current.trim()) rows.push(current);
-          current = '';
-        } else {
-          current += ch;
-        }
-      }
-      if (current.trim()) rows.push(current);
-
-      if (rows.length < 2) {
-        setPlayhubSyncError('CSV file appears to be empty or has no data rows.');
-        setPlayhubSyncLoading(false);
-        return;
-      }
-
-      const headers = parseCSVRow(rows[0]).map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
-      const idIdx = headers.findIndex(h => h === 'id');
-      const titleIdx = headers.findIndex(h => h === 'title');
-
-      if (idIdx === -1 || titleIdx === -1) {
-        setPlayhubSyncError(`CSV must have "ID" and "Title" columns. Found: ${headers.join(', ')}`);
-        setPlayhubSyncLoading(false);
-        return;
-      }
-
-      const results: { title: string; offerId: string; matched: boolean; productId?: number }[] = [];
-      for (let r = 1; r < rows.length; r++) {
-        const cells = parseCSVRow(rows[r]);
-        const offerId = (cells[idIdx] || '').trim();
-        const csvTitle = (cells[titleIdx] || '').replace(/^"|"$/g, '').trim();
-        if (!offerId || !csvTitle) continue;
-
-        const matched = products.find(p => p.title.trim().toLowerCase() === csvTitle.toLowerCase());
-        results.push({ title: csvTitle, offerId, matched: !!matched, productId: matched?.id });
-      }
-
-      setPlayhubSyncResults(results);
-      if (results.length === 0) {
-        setPlayhubSyncError('No valid rows found in the CSV file.');
-      }
-    } catch (err: any) {
-      setPlayhubSyncError(err.message || 'Failed to parse CSV file.');
-    } finally {
-      setPlayhubSyncLoading(false);
-    }
-  };
-
-  // Apply matched Playhub IDs to products
-  const handlePlayhubSyncApply = async () => {
-    const toApply = playhubSyncResults.filter(r => r.matched && r.productId !== undefined);
-    if (toApply.length === 0) {
-      setPlayhubSyncError('No matched products to update.');
-      return;
-    }
-    setPlayhubSyncApplying(true);
-    setPlayhubSyncError(null);
-    setPlayhubSyncSuccess(null);
-    let successCount = 0;
-    let failCount = 0;
-    try {
-      for (const item of toApply) {
-        const product = products.find(p => p.id === item.productId);
-        if (!product) { failCount++; continue; }
-
-        // Build updated platformSellList with Playhub offerId set
-        const updatedPlatformList = (product.platformSellList || []).map(p => {
-          if (p.platform.toLowerCase() === 'playhub') {
-            return { ...p, offerId: item.offerId };
-          }
-          return p;
-        });
-        // If no Playhub platform entry exists, add one
-        const hasPlayhub = updatedPlatformList.some(p => p.platform.toLowerCase() === 'playhub');
-        if (!hasPlayhub) {
-          updatedPlatformList.push({ platform: 'Playhub', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: item.offerId });
-        }
-
-        try {
-          const res = await fetch('/api/products', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...product, platformSellList: updatedPlatformList }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Update failed');
-          setProducts(prev => prev.map(p => p.id === item.productId ? data : p));
-          successCount++;
-        } catch {
-          failCount++;
-        }
-      }
-      setPlayhubSyncSuccess(`✅ Updated ${successCount} product(s) with Playhub offer IDs.${failCount > 0 ? ` ${failCount} failed.` : ''}`);
-      setPlayhubSyncResults([]);
-      setPlayhubSyncFile(null);
-      setTimeout(() => {
-        setShowPlayhubSyncModal(false);
-        setPlayhubSyncSuccess(null);
-      }, 2500);
-    } catch (err: any) {
-      setPlayhubSyncError(err.message || 'Failed to apply updates.');
-    } finally {
-      setPlayhubSyncApplying(false);
-    }
-  };
-
   const [loadingG2GCatalog, setLoadingG2GCatalog] = useState(false);
 
   const [g2gServiceOptions, setG2GServiceOptions] = useState<SelectOption[]>([]);
@@ -783,22 +624,17 @@ export default function ProductsPage() {
   const [g2gAttributeOptions, setG2GAttributeOptions] = useState<SelectOption[]>([]);
   const [g2gAttributeGroupOptions, setG2GAttributeGroupOptions] = useState<G2GAttributeGroupOption[]>([]);
   const [loadingU7Catalog, setLoadingU7Catalog] = useState(false);
-  const [loadingPlayhubCatalog, setLoadingPlayhubCatalog] = useState(false);
   const [u7SpuOptions, setU7SpuOptions] = useState<U7SpuOption[]>([]);
   const [u7DeliveryOptions, setU7DeliveryOptions] = useState<SelectOption[]>([]);
   const [u7PlatformOptions, setU7PlatformOptions] = useState<SelectOption[]>([]);
   const [u7RegionOptions, setU7RegionOptions] = useState<SelectOption[]>([]);
   const [u7ServerOptions, setU7ServerOptions] = useState<SelectOption[]>([]);
   const [u7AttributeGroupOptions, setU7AttributeGroupOptions] = useState<U7AttributeGroupOption[]>([]);
-  const [playhubGames, setPlayhubGames] = useState<any[]>([]);
-  const [playhubPropertiesSchema, setPlayhubPropertiesSchema] = useState<any[]>([]);
-  const [loadingPlayhubProperties, setLoadingPlayhubProperties] = useState(false);
   const g2gFormPlatform = platforms.find((p) => p.platform.toLowerCase() === 'g2g');
   const u7FormPlatform = platforms.find((p) => {
     const name = p.platform.toLowerCase();
     return name === 'u7pay' || name === 'u7buy';
   });
-  const playhubFormPlatform = platforms.find((p) => p.platform.toLowerCase() === 'playhub');
 
   const handleSyncStock = async () => {
     setSyncingStock(true);
@@ -1007,115 +843,6 @@ export default function ProductsPage() {
     }
   };
 
-  const handleListCurrentProductToPlayhub = async () => {
-    if (editingProductId === null) {
-      setError('Save this product first, then list it to Playhub.');
-      return;
-    }
-
-    const formPlayhub = platforms.find((p) => p.platform.toLowerCase() === 'playhub');
-    if (!formPlayhub?.playhubCategoryId) {
-      setError('Select a Playhub category first.');
-      return;
-    }
-
-    setAutoListingPlayhub(true);
-    setError(null);
-    setSuccessMsg(null);
-
-    try {
-      const res = await fetch('/api/platforms/playhub/auto-list', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          productId: editingProductId,
-          playhubCategoryId: Number(formPlayhub.playhubCategoryId),
-          playhubGameId: formPlayhub.playhubGameId ? Number(formPlayhub.playhubGameId) : undefined,
-          playhubGameProperties: formPlayhub.playhubGameProperties || '{}',
-          playhubIsAutoDelivery: !!formPlayhub.playhubIsAutoDelivery,
-          priceSell: Number(formPlayhub.priceSell || priceSell),
-          countSell: Number(formPlayhub.countSell || count || 1),
-          title: title,
-          description: description,
-          publish: true,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to auto list product on Playhub');
-      }
-
-      if (data.product?.platformSellList) {
-        setPlatforms(data.product.platformSellList);
-        setProducts((prev) => prev.map((product) => (product.id === data.product.id ? data.product : product)));
-      } else if (data.offerId || data.listingLink) {
-        setPlatforms((prev) =>
-          prev.map((platform) => {
-            const name = platform.platform.toLowerCase();
-            if (name !== 'playhub') return platform;
-            return {
-              ...platform,
-              link: data.listingLink || platform.link,
-              offerId: data.offerId || platform.offerId,
-              isSell: true,
-            };
-          })
-        );
-      }
-
-      const prodRes = await fetch('/api/products');
-      if (prodRes.ok) {
-        const prodData = await prodRes.json();
-        setProducts(prodData);
-        const updatedProduct = prodData.find((product: Product) => product.id === editingProductId);
-        if (updatedProduct?.platformSellList) {
-          setPlatforms(updatedProduct.platformSellList);
-        }
-      }
-
-      setSuccessMsg(data.message || 'Product listed on Playhub.');
-      setTimeout(() => setSuccessMsg(null), 5000);
-    } catch (err: unknown) {
-      console.error(err);
-      setError(err instanceof Error ? err.message : 'Failed to auto list product on Playhub.');
-    } finally {
-      setAutoListingPlayhub(false);
-    }
-  };
-
-  const handlePlayhubFieldChange = (field: keyof PlatformSell, value: any) => {
-    setPlatforms((prev) => {
-      const existingIndex = prev.findIndex((p) => p.platform.toLowerCase() === 'playhub');
-
-      if (existingIndex === -1) {
-        return [
-          ...prev,
-          {
-            platform: 'Playhub',
-            link: '',
-            isSell: false,
-            countSell: 0,
-            priceSell: priceSell || 0,
-            offerId: '',
-            [field]: value,
-          },
-        ];
-      }
-
-      return prev.map((platform, index) =>
-        index === existingIndex
-          ? {
-            ...platform,
-            [field]: value,
-          }
-          : platform
-      );
-    });
-  };
-
   const handleMarkSourceNotPublished = async (productId: number) => {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
@@ -1208,11 +935,6 @@ export default function ProductsPage() {
     if (!isFormOpen || !u7FormPlatform?.u7SpuId || !u7FormPlatform?.u7EntityId || !u7FormPlatform?.u7BusinessId) return;
     loadU7SpuDetail(u7FormPlatform.u7SpuId, u7FormPlatform.u7EntityId, u7FormPlatform.u7BusinessId);
   }, [isFormOpen, u7FormPlatform?.u7SpuId, u7FormPlatform?.u7EntityId, u7FormPlatform?.u7BusinessId]);
-
-  useEffect(() => {
-    if (!isFormOpen || playhubGames.length > 0) return;
-    loadPlayhubGames();
-  }, [isFormOpen, playhubGames.length]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -1800,119 +1522,6 @@ export default function ProductsPage() {
     }
   };
 
-  const loadPlayhubGames = async () => {
-    setLoadingPlayhubCatalog(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/platforms/playhub/catalog');
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to load Playhub catalog');
-      }
-      setPlayhubGames(data.data || []);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load Playhub catalog.');
-    } finally {
-      setLoadingPlayhubCatalog(false);
-    }
-  };
-
-  const loadPlayhubOfferDetails = async (offerId: string) => {
-    setLoadingPlayhubProperties(true);
-    try {
-      const res = await fetch(`/api/platforms/playhub/auto-list?offerId=${encodeURIComponent(offerId)}`);
-      if (!res.ok) {
-        throw new Error('Failed to fetch Playhub offer details.');
-      }
-      const data = await res.json();
-
-      if (data.category && Array.isArray(data.category.gameProperties)) {
-        setPlayhubPropertiesSchema(data.category.gameProperties);
-      } else {
-        setPlayhubPropertiesSchema([]);
-      }
-
-      if (data.game_properties) {
-        handlePlayhubFieldChange('playhubGameProperties', JSON.stringify(data.game_properties));
-      }
-
-      if (data.price !== undefined) {
-        handlePlayhubFieldChange('priceSell', data.price);
-      }
-      if (data.in_stock !== undefined) {
-        handlePlayhubFieldChange('countSell', data.in_stock);
-      }
-      if (data.is_auto_delivery !== undefined) {
-        handlePlayhubFieldChange('playhubIsAutoDelivery', !!data.is_auto_delivery);
-      }
-    } catch (err: any) {
-      console.error('Failed to load Playhub offer details:', err);
-      setPlayhubPropertiesSchema([]);
-    } finally {
-      setLoadingPlayhubProperties(false);
-    }
-  };
-
-  const handleLoadPlayhubCategoryProperties = async () => {
-    if (editingProductId === null) {
-      setError('Save this product first to load Playhub properties.');
-      return;
-    }
-
-    const formPlayhub = platforms.find((p) => p.platform.toLowerCase() === 'playhub');
-    if (!formPlayhub?.playhubCategoryId) {
-      setError('Select a Playhub category first.');
-      return;
-    }
-
-    setLoadingPlayhubProperties(true);
-    setError(null);
-    try {
-      let currentOfferId = formPlayhub.offerId;
-      if (!currentOfferId) {
-        const res = await fetch('/api/platforms/playhub/auto-list', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            productId: editingProductId,
-            playhubCategoryId: Number(formPlayhub.playhubCategoryId),
-            playhubGameId: formPlayhub.playhubGameId ? Number(formPlayhub.playhubGameId) : undefined,
-            playhubGameProperties: '{}',
-            playhubIsAutoDelivery: !!formPlayhub.playhubIsAutoDelivery,
-            priceSell: Number(formPlayhub.priceSell || priceSell),
-            countSell: Number(formPlayhub.countSell || count || 1),
-            title: title,
-            description: description,
-            publish: false,
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Failed to create Playhub draft');
-        }
-
-        currentOfferId = data.offerId;
-
-        if (data.product?.platformSellList) {
-          setPlatforms(data.product.platformSellList);
-          setProducts((prev) => prev.map((product) => (product.id === data.product.id ? data.product : product)));
-        }
-      }
-
-      if (currentOfferId) {
-        await loadPlayhubOfferDetails(currentOfferId);
-      }
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Failed to load Playhub category properties.');
-    } finally {
-      setLoadingPlayhubProperties(false);
-    }
-  };
-
   const addPlatformRow = () => {
     setPlatforms([...platforms, { platform: '', link: '', isSell: false, countSell: 1, priceSell: priceSell || 0, offerId: '' }]);
   };
@@ -1925,17 +1534,16 @@ export default function ProductsPage() {
   const handleRemovePlatformRow = (index: number) => {
     const p = platforms[index];
     const platLower = p.platform.toLowerCase();
-    const isPlayhub = platLower === 'playhub';
     const isU7 = platLower === 'u7pay' || platLower === 'u7buy';
 
-    const confirmMessage = isPlayhub || isU7
+    const confirmMessage = isU7
       ? `Are you sure you want to mark ${p.platform} as inactive (not selling) locally?`
       : `Are you sure you want to remove ${p.platform} from this listing?`;
 
     const confirmDelete = window.confirm(confirmMessage);
     if (!confirmDelete) return;
 
-    if (isPlayhub || isU7) {
+    if (isU7) {
       const updated = [...platforms];
       updated[index] = {
         ...updated[index],
@@ -1951,11 +1559,10 @@ export default function ProductsPage() {
   const handlePublishOfferDirect = async (productId: number, plat: PlatformSell) => {
     if (!plat.offerId) return;
     const platName = plat.platform;
-    const isPlayhub = platName.toLowerCase() === 'playhub';
     const isU7 = platName.toLowerCase() === 'u7pay' || platName.toLowerCase() === 'u7buy';
 
     const confirmPublish = window.confirm(
-      isPlayhub || isU7
+      isU7
         ? `Activate ${platName} Offer ID: ${plat.offerId} (set to active on the platform)?`
         : `Mark ${platName} Offer ID: ${plat.offerId} as active (selling) locally?`
     );
@@ -1966,7 +1573,7 @@ export default function ProductsPage() {
       const product = products.find(p => p.id === productId);
       if (!product) return;
 
-      if (isPlayhub || isU7) {
+      if (isU7) {
         const publishParams = new URLSearchParams({
           offerId: plat.offerId,
           platform: plat.platform,
@@ -2015,7 +1622,7 @@ export default function ProductsPage() {
 
       setProducts(prev => prev.map(p => p.id === productId ? saveData : p));
       setSuccessMsg(
-        isPlayhub || isU7
+        isU7
           ? `${platName} Offer ${plat.offerId} activated on platform and locally.`
           : `${platName} Offer ${plat.offerId} marked as active locally.`
       );
@@ -2030,13 +1637,12 @@ export default function ProductsPage() {
     if (!plat.offerId) return;
     const platName = plat.platform;
     const isG2G = platName.toLowerCase() === 'g2g';
-    const isPlayhub = platName.toLowerCase() === 'playhub';
     const isU7 = platName.toLowerCase() === 'u7pay' || platName.toLowerCase() === 'u7buy';
-    const shouldDeactivateLocal = isG2G || isPlayhub || isU7;
+    const shouldDeactivateLocal = isG2G || isU7;
 
     const confirmMessage = isG2G
       ? `Delist ${platName} Offer ID: ${plat.offerId} and set quantity to 0?`
-      : (isPlayhub || isU7)
+      : isU7
         ? `Deactivate ${platName} Offer ID: ${plat.offerId} (set to inactive on the platform and set quantity to 0)?`
         : `Remove ${platName} Offer ID: ${plat.offerId} from this product locally?`;
 
@@ -2069,7 +1675,7 @@ export default function ProductsPage() {
         if (!delistRes.ok) {
           throw new Error(delistData.error || 'Failed to delist G2G offer');
         }
-      } else if (isPlayhub || isU7) {
+      } else if (isU7) {
         const delistParams = new URLSearchParams({
           offerId: plat.offerId,
           platform: plat.platform,
@@ -2119,7 +1725,7 @@ export default function ProductsPage() {
       setProducts(prev => prev.map(p => p.id === productId ? saveVal : p));
       const successMessage = isG2G
         ? `${platName} Offer ${plat.offerId} delisted and quantity set to 0.`
-        : (isPlayhub || isU7)
+        : isU7
           ? `${platName} Offer ${plat.offerId} deactivated on platform and set to inactive locally.`
           : `${platName} Offer ${plat.offerId} removed from product locally.`;
       setSuccessMsg(successMessage);
@@ -2148,14 +1754,12 @@ export default function ProductsPage() {
     setIsInProdG2G(product.isInProdG2G === true);
     setIsInProdZ2U(product.isInProdZ2U === true);
     setIsInProdEldorado(product.isInProdEldorado === true);
-    setIsInProdPlayhub(product.isInProdPlayhub === true);
 
     const defaultPlatforms = [
       { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
       { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
       { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
-      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' },
-      { platform: 'Playhub', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' }
+      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: product.priceSell || 0, offerId: '' }
     ];
 
     const merged = defaultPlatforms.map(def => {
@@ -2172,13 +1776,6 @@ export default function ProductsPage() {
     setActiveProductFormTab('info');
     setShowAddForm(true);
     setError(null);
-
-    const playhubPlat = (product.platformSellList || []).find(p => p.platform.toLowerCase() === 'playhub');
-    if (playhubPlat?.offerId) {
-      loadPlayhubOfferDetails(playhubPlat.offerId);
-    } else {
-      setPlayhubPropertiesSchema([]);
-    }
   };
 
   // Cancel form
@@ -2198,19 +1795,16 @@ export default function ProductsPage() {
     setSellInfo('');
     setIsPublished(true);
     setIsCheckAllTime(false);
-    setPlayhubPropertiesSchema([]);
     setIsBuyLinkBroken(false);
     setIsInProd(false);
     setIsInProdG2G(false);
     setIsInProdZ2U(false);
     setIsInProdEldorado(false);
-    setIsInProdPlayhub(false);
     setPlatforms([
       { platform: 'G2G', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
       { platform: 'Z2U', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
       { platform: 'Eldorado', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' },
-      { platform: 'Playhub', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
+      { platform: 'U7Pay', link: '', isSell: false, countSell: 0, priceSell: 0, offerId: '' }
     ]);
     setCount(1);
     setError(null);
@@ -2424,8 +2018,7 @@ export default function ProductsPage() {
       isInProd,
       isInProdG2G,
       isInProdZ2U,
-      isInProdEldorado,
-      isInProdPlayhub
+      isInProdEldorado
     };
 
     try {
@@ -2481,9 +2074,9 @@ export default function ProductsPage() {
     }
   };
 
-  const handleTogglePlatformInProd = async (product: Product, platform: 'G2G' | 'Z2U' | 'Eldorado' | 'Playhub') => {
+  const handleTogglePlatformInProd = async (product: Product, platform: 'G2G' | 'Z2U' | 'Eldorado') => {
     try {
-      const fieldName = `isInProd${platform}` as 'isInProdG2G' | 'isInProdZ2U' | 'isInProdEldorado' | 'isInProdPlayhub';
+      const fieldName = `isInProd${platform}` as 'isInProdG2G' | 'isInProdZ2U' | 'isInProdEldorado';
       const updatedValue = !product[fieldName];
       const response = await fetch('/api/products', {
         method: 'PUT',
@@ -2529,25 +2122,19 @@ export default function ProductsPage() {
         product.isInProd === true ||
         product.isInProdG2G === true ||
         product.isInProdZ2U === true ||
-        product.isInProdEldorado === true ||
-        product.isInProdPlayhub === true
+        product.isInProdEldorado === true
       )) ||
       (inProdFilter === 'not_in_production' &&
         product.isInProd !== true &&
         product.isInProdG2G !== true &&
         product.isInProdZ2U !== true &&
-        product.isInProdEldorado !== true &&
-        product.isInProdPlayhub !== true
+        product.isInProdEldorado !== true
       );
 
     const matchesListed =
       listedFilter === 'all' ||
       (listedFilter === 'has_g2g' && product.isInProdG2G === true) ||
-      (listedFilter === 'no_g2g' && product.isInProdG2G !== true) ||
-      (listedFilter === 'has_playhub' && product.isInProdPlayhub === true) ||
-      (listedFilter === 'no_playhub' && product.isInProdPlayhub !== true) ||
-      (listedFilter === 'has_g2g_or_playhub' && (product.isInProdG2G === true || product.isInProdPlayhub === true)) ||
-      (listedFilter === 'no_g2g_nor_playhub' && product.isInProdG2G !== true && product.isInProdPlayhub !== true);
+      (listedFilter === 'no_g2g' && product.isInProdG2G !== true);
 
     return matchesSearch && matchesCategory && matchesStock && matchesSelling && matchesBuyLink && matchesInProd && matchesListed;
   });
@@ -2599,21 +2186,6 @@ export default function ProductsPage() {
 
           <button
             onClick={() => {
-              setShowPlayhubSyncModal(true);
-              setPlayhubSyncFile(null);
-              setPlayhubSyncResults([]);
-              setPlayhubSyncError(null);
-              setPlayhubSyncSuccess(null);
-            }}
-            className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 transition-all cursor-pointer select-none"
-            title="Import a Playhub CSV export and match offer IDs to products by title"
-          >
-            <span>🔗</span>
-            <span>Sync Playhub IDs</span>
-          </button>
-
-          <button
-            onClick={() => {
               if (showAddForm) {
                 handleCancelForm();
               } else {
@@ -2628,156 +2200,6 @@ export default function ProductsPage() {
           </button>
         </div>
       </div>
-
-      {/* Playhub ID Sync Modal */}
-      {showPlayhubSyncModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-2xl rounded-xl border border-violet-100 bg-white shadow-2xl flex flex-col max-h-[90vh]">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl">🔗</span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-800">Sync Playhub Offer IDs</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Upload a Playhub CSV export — offer IDs will be matched to products by title</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPlayhubSyncModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              {/* File input */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">CSV File (Playhub Export)</label>
-                <div className="flex items-center gap-3">
-                  <label className="flex-1 flex items-center gap-3 cursor-pointer rounded-lg border-2 border-dashed border-violet-200 bg-violet-50/50 px-4 py-3 hover:border-violet-400 hover:bg-violet-50 transition-colors">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-violet-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                    <span className="text-sm text-slate-600 truncate">{playhubSyncFile ? playhubSyncFile.name : 'Click to select CSV file…'}</span>
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      className="hidden"
-                      onChange={e => {
-                        const f = e.target.files?.[0] || null;
-                        setPlayhubSyncFile(f);
-                        setPlayhubSyncResults([]);
-                        setPlayhubSyncError(null);
-                        setPlayhubSyncSuccess(null);
-                      }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handlePlayhubSyncParse}
-                    disabled={!playhubSyncFile || playhubSyncLoading}
-                    className="shrink-0 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {playhubSyncLoading ? 'Parsing…' : 'Parse'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Error */}
-              {playhubSyncError && (
-                <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 font-medium flex items-start gap-2">
-                  <span className="shrink-0">⚠️</span>
-                  <span>{playhubSyncError}</span>
-                </div>
-              )}
-
-              {/* Success */}
-              {playhubSyncSuccess && (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700 font-semibold">
-                  {playhubSyncSuccess}
-                </div>
-              )}
-
-              {/* Results table */}
-              {playhubSyncResults.length > 0 && (
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                      Results — {playhubSyncResults.filter(r => r.matched).length} matched / {playhubSyncResults.filter(r => !r.matched).length} unmatched
-                    </p>
-                    <div className="flex gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
-                        {playhubSyncResults.filter(r => r.matched).length} matched
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-600">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-400 inline-block"></span>
-                        {playhubSyncResults.filter(r => !r.matched).length} unmatched
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 overflow-hidden">
-                    <div className="max-h-64 overflow-y-auto">
-                      <table className="min-w-full divide-y divide-slate-100 text-xs">
-                        <thead className="bg-slate-50 sticky top-0">
-                          <tr>
-                            <th className="py-2 px-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
-                            <th className="py-2 px-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">CSV Title</th>
-                            <th className="py-2 px-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">Offer ID</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 bg-white">
-                          {playhubSyncResults.map((r, i) => (
-                            <tr key={i} className={r.matched ? 'bg-emerald-50/40' : 'bg-red-50/30'}>
-                              <td className="py-2 px-3 shrink-0">
-                                {r.matched
-                                  ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">✓ Matched</span>
-                                  : <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-600">✗ No match</span>
-                                }
-                              </td>
-                              <td className="py-2 px-3 text-slate-700 max-w-xs">
-                                <span className="line-clamp-2">{r.title}</span>
-                              </td>
-                              <td className="py-2 px-3 font-mono text-violet-700 text-[10px]">{r.offerId}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between border-t border-slate-100 px-6 py-4 shrink-0 bg-slate-50/70 rounded-b-xl">
-              <p className="text-xs text-slate-400">
-                {playhubSyncResults.filter(r => r.matched).length > 0
-                  ? `${playhubSyncResults.filter(r => r.matched).length} product(s) will be updated`
-                  : 'Parse a CSV to preview matches'}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPlayhubSyncModal(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePlayhubSyncApply}
-                  disabled={playhubSyncApplying || playhubSyncResults.filter(r => r.matched).length === 0}
-                  className="rounded-lg bg-violet-600 px-5 py-2 text-sm font-bold text-white hover:bg-violet-500 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {playhubSyncApplying ? 'Applying…' : `Apply ${playhubSyncResults.filter(r => r.matched).length > 0 ? `(${playhubSyncResults.filter(r => r.matched).length})` : ''} Updates`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {error && !showAddForm && (
         <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-sm text-red-700 font-semibold flex items-center justify-between">
@@ -3022,7 +2444,6 @@ export default function ProductsPage() {
                                   setIsInProdG2G(true);
                                   setIsInProdZ2U(true);
                                   setIsInProdEldorado(true);
-                                  setIsInProdPlayhub(true);
                                 }
                               }}
                               className="h-4 w-4 rounded border-violet-300 text-violet-650 focus:ring-violet-500"
@@ -3056,15 +2477,6 @@ export default function ProductsPage() {
                                 className="h-3.5 w-3.5 rounded border-violet-300 text-violet-650 focus:ring-violet-500"
                               />
                               In Prod Eldorado
-                            </label>
-                            <label className="flex items-center gap-2 text-xs font-semibold text-violet-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={isInProdPlayhub}
-                                onChange={(e) => setIsInProdPlayhub(e.target.checked)}
-                                className="h-3.5 w-3.5 rounded border-violet-300 text-violet-650 focus:ring-violet-500"
-                              />
-                              In Prod Playhub
                             </label>
                           </div>
                         </div>
@@ -3450,12 +2862,10 @@ export default function ProductsPage() {
                             <Select
                               options={[
                                 { value: 'G2G', label: 'G2G' },
-                                { value: 'PlayerAuctions', label: 'PlayerAuctions' },
                                 { value: 'FunPay', label: 'FunPay' },
                                 { value: 'Eldorado', label: 'Eldorado' },
                                 { value: 'Z2U', label: 'Z2U' },
-                                { value: 'U7Pay', label: 'U7Pay' },
-                                { value: 'Playhub', label: 'Playhub' }
+                                { value: 'U7Pay', label: 'U7Pay' }
                               ]}
                               value={p.platform ? { value: p.platform, label: p.platform } : null}
                               onChange={(val: any) => handlePlatformChange(index, 'platform', val ? val.value : '')}
@@ -3919,209 +3329,9 @@ export default function ProductsPage() {
                     </div>
                   </div>
 
-                  {/* Playhub Box */}
-                  <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-bold text-slate-800">Playhub Auto List Product</h3>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Select the game and category, then list this saved product on Playhub.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleListCurrentProductToPlayhub}
-                        disabled={autoListingPlayhub || editingProductId === null}
-                        title={editingProductId === null ? 'Save this product first, then list it to Playhub' : 'List this product to Playhub'}
-                        className="inline-flex items-center justify-center rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
-                      >
-                        {autoListingPlayhub ? 'Listing...' : 'List to Playhub'}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="playhub-game-select" className="block text-xs font-medium text-slate-600">Playhub Game *</label>
-                        <Select
-                          inputId="playhub-game-select"
-                          options={playhubGames.map((game) => ({
-                            value: String(game.id),
-                            label: game.title,
-                          }))}
-                          value={
-                            playhubFormPlatform?.playhubGameId
-                              ? {
-                                value: String(playhubFormPlatform.playhubGameId),
-                                label: playhubGames.find((g) => g.id === playhubFormPlatform.playhubGameId)?.title || String(playhubFormPlatform.playhubGameId),
-                              }
-                              : null
-                          }
-                          onChange={(option: any) => {
-                            handlePlayhubFieldChange('playhubGameId', option ? Number(option.value) : undefined);
-                            handlePlayhubFieldChange('playhubCategoryId', undefined);
-                          }}
-                          placeholder={loadingPlayhubCatalog ? 'Loading games...' : 'Select Playhub Game...'}
-                          styles={customSelectStyles}
-                          menuPortalTarget={typeof window !== 'undefined' ? document.body : undefined}
-                          className="mt-1 text-xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="playhub-category-select" className="block text-xs font-medium text-slate-600">Playhub Category *</label>
-                        <div className="flex gap-2 items-center mt-1">
-                          <div className="flex-1">
-                            <Select
-                              inputId="playhub-category-select"
-                              options={
-                                playhubFormPlatform?.playhubGameId
-                                  ? (playhubGames.find((g) => g.id === playhubFormPlatform.playhubGameId)?.categories || []).map((cat: any) => ({
-                                    value: String(cat.id),
-                                    label: cat.title,
-                                  }))
-                                  : []
-                              }
-                              value={
-                                playhubFormPlatform?.playhubCategoryId
-                                  ? {
-                                    value: String(playhubFormPlatform.playhubCategoryId),
-                                    label:
-                                      (playhubGames.find((g) => g.id === playhubFormPlatform.playhubGameId)?.categories || []).find((c: any) => c.id === playhubFormPlatform.playhubCategoryId)?.title ||
-                                      String(playhubFormPlatform.playhubCategoryId),
-                                  }
-                                  : null
-                              }
-                              isDisabled={!playhubFormPlatform?.playhubGameId}
-                              onChange={(option: any) => {
-                                handlePlayhubFieldChange('playhubCategoryId', option ? Number(option.value) : undefined);
-                                setPlayhubPropertiesSchema([]);
-                              }}
-                              placeholder="Select Playhub Category..."
-                              styles={customSelectStyles}
-                              menuPortalTarget={typeof window !== 'undefined' ? document.body : undefined}
-                              className="text-xs"
-                            />
-                          </div>
-                          {playhubFormPlatform?.playhubCategoryId && (
-                            <button
-                              type="button"
-                              onClick={handleLoadPlayhubCategoryProperties}
-                              disabled={loadingPlayhubProperties}
-                              className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 hover:text-indigo-850 font-bold border border-indigo-200 rounded-lg text-xs transition-all flex items-center gap-1.5 shrink-0 select-none cursor-pointer"
-                              title="Fetch available game properties fields from Playhub"
-                            >
-                              {loadingPlayhubProperties ? (
-                                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-indigo-700 border-t-transparent" />
-                              ) : (
-                                <span>⚡</span>
-                              )}
-                              <span>Properties</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Dynamic Playhub Game Properties Fields */}
-                      {playhubPropertiesSchema.length > 0 && (
-                        <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
-                          <h4 className="md:col-span-2 text-xs font-bold text-slate-700 uppercase tracking-wider select-none border-b border-slate-200 pb-1">
-                            Game Properties Selection
-                          </h4>
-                          {playhubPropertiesSchema.map((prop: any) => {
-                            let currentProperties: Record<string, any> = {};
-                            try {
-                              currentProperties = JSON.parse(playhubFormPlatform?.playhubGameProperties || '{}');
-                            } catch { }
-
-                            const currentValue = currentProperties[prop.alias];
-
-                            if (prop.type === 'select') {
-                              const options = (prop.values || []).map((v: any) => ({
-                                value: String(v.id),
-                                label: v.title,
-                              }));
-                              const selectedVal = options.find((opt: any) => opt.value === String(currentValue || '')) || null;
-
-                              return (
-                                <div key={prop.id}>
-                                  <label className="block text-xs font-medium text-slate-600">
-                                    {prop.title} {prop.is_required && '*'}
-                                  </label>
-                                  <Select
-                                    options={options}
-                                    value={selectedVal}
-                                    onChange={(option: any) => {
-                                      const updated = {
-                                        ...currentProperties,
-                                        [prop.alias]: option ? option.value : undefined,
-                                      };
-                                      handlePlayhubFieldChange('playhubGameProperties', JSON.stringify(updated));
-                                    }}
-                                    placeholder={`Select ${prop.title}...`}
-                                    styles={customSelectStyles}
-                                    menuPortalTarget={typeof window !== 'undefined' ? document.body : undefined}
-                                    className="mt-1 text-xs"
-                                  />
-                                </div>
-                              );
-                            } else {
-                              const isNumber = prop.type === 'int' || prop.type === 'number';
-                              return (
-                                <div key={prop.id}>
-                                  <label className="block text-xs font-medium text-slate-600">
-                                    {prop.title} {prop.is_required && '*'}
-                                  </label>
-                                  <input
-                                    type={isNumber ? 'number' : 'text'}
-                                    value={currentValue !== undefined && currentValue !== null ? String(currentValue) : ''}
-                                    onChange={(e) => {
-                                      const valStr = e.target.value;
-                                      const updated = {
-                                        ...currentProperties,
-                                        [prop.alias]: valStr === '' ? undefined : (isNumber ? Number(valStr) : valStr),
-                                      };
-                                      handlePlayhubFieldChange('playhubGameProperties', JSON.stringify(updated));
-                                    }}
-                                    placeholder={`Enter ${prop.title}...`}
-                                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-xs"
-                                  />
-                                </div>
-                              );
-                            }
-                          })}
-                        </div>
-                      )}
-
-                      <div className="md:col-span-2">
-                        <label htmlFor="playhub-properties-input" className="block text-xs font-medium text-slate-600">Game Properties (JSON Format)</label>
-                        <textarea
-                          id="playhub-properties-input"
-                          rows={3}
-                          value={playhubFormPlatform?.playhubGameProperties || '{}'}
-                          onChange={(e) => handlePlayhubFieldChange('playhubGameProperties', e.target.value)}
-                          placeholder='{ "server": "Stormrage", "level": 80 }'
-                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-xs font-mono"
-                        />
-                      </div>
-
-                      <div className="md:col-span-2 flex items-center gap-2">
-                        <input
-                          id="playhub-autodelivery-check"
-                          type="checkbox"
-                          checked={!!playhubFormPlatform?.playhubIsAutoDelivery}
-                          onChange={(e) => handlePlayhubFieldChange('playhubIsAutoDelivery', e.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                        />
-                        <label htmlFor="playhub-autodelivery-check" className="text-xs font-medium text-slate-600 cursor-pointer select-none">
-                          Support Automatic Delivery
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-
                   {editingProductId === null && (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">
-                      Save the product first before listing it on G2G, U7Pay, or Playhub.
+                      Save the product first before listing it on G2G or U7Pay.
                     </div>
                   )}
                 </div>
@@ -4276,20 +3486,12 @@ export default function ProductsPage() {
               options={[
                 { value: 'all', label: '🌐 All Listed Statuses' },
                 { value: 'has_g2g', label: '🎮 G2G In Production' },
-                { value: 'no_g2g', label: '💤 G2G Not In Production' },
-                { value: 'has_playhub', label: '🎮 Playhub In Production' },
-                { value: 'no_playhub', label: '💤 Playhub Not In Production' },
-                { value: 'has_g2g_or_playhub', label: '🎮 G2G or Playhub In Production' },
-                { value: 'no_g2g_nor_playhub', label: '💤 Neither G2G nor Playhub In Production' }
+                { value: 'no_g2g', label: '💤 G2G Not In Production' }
               ]}
               value={[
                 { value: 'all', label: '🌐 All Listed Statuses' },
                 { value: 'has_g2g', label: '🎮 G2G In Production' },
-                { value: 'no_g2g', label: '💤 G2G Not In Production' },
-                { value: 'has_playhub', label: '🎮 Playhub In Production' },
-                { value: 'no_playhub', label: '💤 Playhub Not In Production' },
-                { value: 'has_g2g_or_playhub', label: '🎮 G2G or Playhub In Production' },
-                { value: 'no_g2g_nor_playhub', label: '💤 Neither G2G nor Playhub In Production' }
+                { value: 'no_g2g', label: '💤 G2G Not In Production' }
               ].find(opt => opt.value === listedFilter) || null}
               onChange={(val: any) => setListedFilter(val ? val.value as any : 'all')}
               styles={customSelectStyles}
@@ -4431,9 +3633,9 @@ export default function ProductsPage() {
                                 <span>{plat.platform}</span>
                                 <span className="text-[9px] text-slate-400">x{plat.countSell} @ ${plat.priceSell}</span>
                               </a>
-                              {(isG2G || plat.platform.toLowerCase() === 'playhub' || plat.platform.toLowerCase() === 'u7pay' || plat.platform.toLowerCase() === 'u7buy') && hasOfferId && (
+                              {(isG2G || plat.platform.toLowerCase() === 'u7pay' || plat.platform.toLowerCase() === 'u7buy') && hasOfferId && (
                                 <div className="flex gap-0.5">
-                                  {(plat.platform.toLowerCase() === 'playhub' || plat.platform.toLowerCase() === 'u7pay' || plat.platform.toLowerCase() === 'u7buy') && (
+                                  {(plat.platform.toLowerCase() === 'u7pay' || plat.platform.toLowerCase() === 'u7buy') && (
                                     <button
                                       onClick={(e) => {
                                         e.preventDefault();
@@ -4521,22 +3723,6 @@ export default function ProductsPage() {
                       <span className="text-[10px] font-extrabold text-slate-500 group-hover:text-slate-700 transition-colors">ELD</span>
                     </label>
 
-                    {/* Playhub Switch */}
-                    <label className="flex items-center gap-1.5 cursor-pointer group">
-                      <div className="relative">
-                        <input
-                          type="checkbox"
-                          checked={product.isInProdPlayhub === true}
-                          onChange={() => handleTogglePlatformInProd(product, 'Playhub')}
-                          className="sr-only"
-                        />
-                        <div className={`w-8 h-4 rounded-full transition-colors duration-200 ${product.isInProdPlayhub ? 'bg-violet-600' : 'bg-slate-200'
-                          }`}></div>
-                        <div className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white transition-transform duration-200 shadow-sm ${product.isInProdPlayhub ? 'transform translate-x-4' : ''
-                          }`}></div>
-                      </div>
-                      <span className="text-[10px] font-extrabold text-slate-500 group-hover:text-slate-700 transition-colors">PH</span>
-                    </label>
                   </div>
 
                   {/* Card footer: Action Buttons */}

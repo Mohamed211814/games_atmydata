@@ -128,11 +128,9 @@ export default function PlatformsPage() {
     }
 
     const nameLower = name.toLowerCase();
-    const isPlayhub = nameLower === 'playhub';
     const isU7 = nameLower === 'u7pay' || nameLower === 'u7buy';
-    const isPlayhubOrU7 = isPlayhub || isU7;
 
-    if (!isPlayhubOrU7 && !secretKey.trim()) {
+    if (!isU7 && !secretKey.trim()) {
       setError('Secret key is required.');
       return;
     }
@@ -149,8 +147,8 @@ export default function PlatformsPage() {
       id: editingId || undefined,
       name: name.trim(),
       apiKey: apiKey.trim(),
-      secretKey: isPlayhubOrU7 ? '' : secretKey.trim(),
-      userId: isPlayhub ? '' : userId.trim() || undefined
+      secretKey: isU7 ? '' : secretKey.trim(),
+      userId: userId.trim() || undefined
     };
 
     try {
@@ -260,12 +258,10 @@ export default function PlatformsPage() {
               <Select
                 options={[
                   { value: 'G2G', label: 'G2G' },
-                  { value: 'PlayerAuctions', label: 'PlayerAuctions' },
                   { value: 'FunPay', label: 'FunPay' },
                   { value: 'Eldorado', label: 'Eldorado' },
                   { value: 'Z2U', label: 'Z2U' },
-                  { value: 'U7Pay', label: 'U7Pay' },
-                  { value: 'Playhub', label: 'Playhub' }
+                  { value: 'U7Pay', label: 'U7Pay' }
                 ]}
                 value={name ? { value: name, label: name } : null}
                 onChange={(val: any) => setName(val ? val.value : '')}
@@ -278,22 +274,18 @@ export default function PlatformsPage() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-550 uppercase tracking-wider">
-                {name.toLowerCase() === 'playhub'
-                  ? 'Playhub Bearer Token'
-                  : name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
-                    ? 'API Key (AppSecret)'
-                    : 'API Key (g2g-api-key)'}
+                {name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
+                  ? 'API Key (AppSecret)'
+                  : 'API Key (g2g-api-key)'}
               </label>
               <input
                 type="text"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
-                  name.toLowerCase() === 'playhub'
-                    ? 'e.g. eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
-                    : name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
-                      ? 'e.g. 5VmcA3BXr0v2VfAxChW7D47LEO1aTZWhltchZx2W'
-                      : 'e.g. 5d52cf41203c4f...'
+                  name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
+                    ? 'e.g. 5VmcA3BXr0v2VfAxChW7D47LEO1aTZWhltchZx2W'
+                    : 'e.g. 5d52cf41203c4f...'
                 }
                 required
                 className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-xs font-mono"
@@ -302,43 +294,38 @@ export default function PlatformsPage() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-550 uppercase tracking-wider">
-                Secret Key (HMAC Salt) {(name.toLowerCase() === 'playhub' || name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy') && <span className="text-slate-400 text-[10px] lowercase normal-case">(optional)</span>}
+                Secret Key (HMAC Salt) {(name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy') && <span className="text-slate-400 text-[10px] lowercase normal-case">(optional)</span>}
               </label>
               <input
                 type="text"
                 value={secretKey}
                 onChange={(e) => setSecretKey(e.target.value)}
                 placeholder={
-                  name.toLowerCase() === 'playhub' || name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
+                  name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
                     ? 'Not required'
                     : 'e.g. 9f5c2a38b...'
                 }
-                required={name.toLowerCase() !== 'playhub' && name.toLowerCase() !== 'u7pay' && name.toLowerCase() !== 'u7buy'}
-                disabled={name.toLowerCase() === 'playhub' || name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'}
+                required={name.toLowerCase() !== 'u7pay' && name.toLowerCase() !== 'u7buy'}
+                disabled={name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'}
                 className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-xs font-mono disabled:bg-slate-50 disabled:opacity-60"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-550 uppercase tracking-wider">
-                {name.toLowerCase() === 'playhub'
-                  ? 'Playhub User ID'
-                  : name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
-                    ? 'U7Buy AppId'
-                    : 'G2G User ID (g2g-user-id)'}
+                {name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
+                  ? 'U7Buy AppId'
+                  : 'G2G User ID (g2g-user-id)'}
               </label>
               <input
                 type="text"
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
                 placeholder={
-                  name.toLowerCase() === 'playhub'
-                    ? 'Not required for Playhub'
-                    : name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
-                      ? 'e.g. u7buy73a5eff2c74fe316'
-                      : 'Required for G2G API calls'
+                  name.toLowerCase() === 'u7pay' || name.toLowerCase() === 'u7buy'
+                    ? 'e.g. u7buy73a5eff2c74fe316'
+                    : 'Required for G2G API calls'
                 }
-                disabled={name.toLowerCase() === 'playhub'}
                 className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-xs font-mono disabled:bg-slate-50 disabled:opacity-60"
               />
             </div>

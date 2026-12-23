@@ -13,7 +13,6 @@ const INITIAL_SITES: Site[] = [
   { id: 'g2g', name: 'G2G Marketplace', url: 'https://www.g2g.com/' },
   { id: 'eldorado', name: 'Eldorado.gg', url: 'https://www.eldorado.gg/' },
   { id: 'u7buy', name: 'U7BUY', url: 'https://www.u7buy.com/' },
-  { id: 'playhub', name: 'Playhub', url: 'https://www.playhub.com/' },
 ];
 
 export default function MonitoringPage() {
@@ -30,7 +29,6 @@ export default function MonitoringPage() {
     g2g: 0,
     eldorado: 0,
     u7buy: 0,
-    playhub: 0,
   });
 
   const addLog = (msg: string) => {
@@ -45,7 +43,6 @@ export default function MonitoringPage() {
         g2g: prev.g2g + 1,
         eldorado: prev.eldorado + 1,
         u7buy: prev.u7buy + 1,
-        playhub: prev.playhub + 1,
       }));
       addLog('Triggered iframe refresh for all viewports.');
     } else {
@@ -130,7 +127,7 @@ export default function MonitoringPage() {
             </span>
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            Monitor live marketplace dashboards across Z2U, G2G, Eldorado, U7BUY, and Playhub.
+            Monitor live marketplace dashboards across Z2U, G2G, Eldorado, and U7BUY.
           </p>
         </div>
 
