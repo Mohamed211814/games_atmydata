@@ -1,7 +1,6 @@
 import { getDb } from '@/lib/db';
 import { AppSettings } from '@/types';
-
-export const SELLING_PLATFORMS = ['G2G', 'Z2U', 'Eldorado', 'U7Pay'];
+import { feePercentFor } from '@/lib/pricing';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   platformFees: { G2G: 0, Z2U: 0, Eldorado: 0, U7Pay: 0 },
@@ -33,7 +32,5 @@ export function saveSettings(settings: AppSettings): void {
 
 /** Fee percent for a platform name (case-insensitive; U7Buy counts as U7Pay). */
 export function feeFor(settings: AppSettings, platform: string): number {
-  const key = platform.toLowerCase() === 'u7buy' ? 'u7pay' : platform.toLowerCase();
-  const match = Object.entries(settings.platformFees).find(([name]) => name.toLowerCase() === key);
-  return match ? Number(match[1]) || 0 : 0;
+  return feePercentFor(settings.platformFees, platform);
 }

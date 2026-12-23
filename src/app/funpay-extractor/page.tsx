@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Select, { StylesConfig } from 'react-select';
+import type { AppSettings } from '@/types';
+import { suggestSellPrice } from '@/lib/pricing';
 
 // Custom react-select styling to match the flat emerald design
 const customSelectStyles: StylesConfig<any, false> = {
@@ -122,6 +124,9 @@ export default function FunPayExtractorPage() {
   const [hasRun, setHasRun] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
+  // Pricing / fee settings (used for the sell price of created products)
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+
   // Local categories database
   const [localCategories, setLocalCategories] = useState<any[]>([]);
 
@@ -224,6 +229,7 @@ export default function FunPayExtractorPage() {
 
     loadLocalCategories();
     loadExistingProducts();
+    fetch('/api/settings').then((r) => (r.ok ? r.json() : null)).then(setAppSettings).catch(() => setAppSettings(null));
   }, []);
 
   // Create a local product in the database from a scraped item using DeepSeek AI
@@ -293,7 +299,10 @@ export default function FunPayExtractorPage() {
       const productPayload = {
         title: generatedTitle,
         description: generatedDescription,
-        priceSell: Number((Number(item.priceSell) * 3).toFixed(1)), // TRIPLE FOR SELLING PRICE (1 decimal place)
+        // Sell price from the pricing rule in Settings (falls back to the old 3x)
+        priceSell: appSettings
+          ? suggestSellPrice(Number(item.priceSell), appSettings)
+          : Number((Number(item.priceSell) * 3).toFixed(1)),
         priceBuy: Number(item.priceSell),      // BUY PRICE IS THE SUPPLIER'S PRICE
         categoryId: Number(targetCategoryId),
         count: 1, // HARDCODED QTY TO 1
@@ -310,6 +319,8 @@ export default function FunPayExtractorPage() {
           }
         ],
         buyLink: item.buyLink,
+        supplierSource: item.sourcePlatform || src.platform,
+        supplierSeller: item.seller && item.seller !== 'unknown' ? item.seller : undefined,
         sellInfo: '',
         isPublished: true,
         isCheckAllTime: false,

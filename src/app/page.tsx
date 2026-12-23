@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, Category, PlatformSell } from '@/types';
 import { useRouter } from 'next/navigation';
 import Select, { StylesConfig } from 'react-select';
+import RecordSaleModal from '@/components/RecordSaleModal';
 
 // Custom styling for react-select components to match the flat border style
 const customSelectStyles: StylesConfig<any, false> = {
@@ -202,6 +203,7 @@ export default function ProductsPage() {
   const [rawListingDetails, setRawListingDetails] = useState('');
   const [generatingListing, setGeneratingListing] = useState(false);
   const [selectedGalleryProduct, setSelectedGalleryProduct] = useState<Product | null>(null);
+  const [saleProductId, setSaleProductId] = useState<number | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
 
   useEffect(() => {
@@ -2147,6 +2149,19 @@ export default function ProductsPage() {
 
   return (
     <div className={`space-y-6 transition-all ${selectedProductIds.size > 0 ? 'pb-40' : ''}`}>
+      {saleProductId !== null && (
+        <RecordSaleModal
+          products={products}
+          initialProductId={saleProductId}
+          onClose={() => setSaleProductId(null)}
+          onSaved={async () => {
+            setSaleProductId(null);
+            (window as any).showToast('Sale recorded', 'success');
+            const res = await fetch('/api/products');
+            if (res.ok) setProducts(await res.json());
+          }}
+        />
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
@@ -3748,6 +3763,19 @@ export default function ProductsPage() {
                           className="h-4 w-4 rounded border-slate-350 text-violet-650 focus:ring-violet-500 pointer-events-none accent-violet-650"
                         />
                         <span>Select</span>
+                      </button>
+
+                      {/* Record Sale Button */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSaleProductId(product.id);
+                        }}
+                        title="Record a sale of this account"
+                        className="h-7 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition-colors cursor-pointer font-bold text-xs"
+                      >
+                        💰 Sold
                       </button>
 
                       {/* Copy Title Button */}
