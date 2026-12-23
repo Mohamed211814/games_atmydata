@@ -877,32 +877,24 @@ export default function ProductsPage() {
     }
   };
 
-  // Automated stock check every 10 minutes
+  // Stock is synced by the server's background job; refresh the list now and then
+  // so its changes show up (skipped while a form is open).
+  const formOpenRef = React.useRef(false);
   useEffect(() => {
     const interval = setInterval(async () => {
-      console.log('[Auto Sync] Running background 10m stock sync...');
+      if (document.hidden || formOpenRef.current) return;
       try {
-        const res = await fetch('/api/products/sync-stock', { method: 'POST' });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.totalUpdated > 0) {
-            console.log(`[Auto Sync] Stock sync updated ${data.totalUpdated} products.`);
-            const prodRes = await fetch('/api/products');
-            if (prodRes.ok) {
-              const prodData = await prodRes.json();
-              setProducts(prodData);
-            }
-          }
-        }
-      } catch (err) {
-        console.error('[Auto Sync] Background stock sync failed:', err);
+        const res = await fetch('/api/products');
+        if (res.ok) setProducts(await res.json());
+      } catch {
+        // offline; try again next time
       }
-    }, 600000); // 10 minutes
-
+    }, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
 
   const isFormOpen = showAddForm || editingProductId !== null;
+  formOpenRef.current = isFormOpen;
 
   useEffect(() => {
     if (!isFormOpen || g2gServiceOptions.length > 0) return;

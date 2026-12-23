@@ -1,9 +1,23 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Select, { StylesConfig } from 'react-select';
 import type { AppSettings } from '@/types';
-import { suggestSellPrice } from '@/lib/pricing';
+import { suggestSellPrice, money } from '@/lib/pricing';
+import { filterListings, listingKey, matchGameByName } from '@/lib/listings';
+
+type Estimate = {
+  price: number; low: number; high: number; comparables: number;
+  confidence: 'high' | 'medium' | 'low';
+  profit: number; marginPercent: number;
+  examples: { title: string; price: number; link?: string }[];
+};
+
+const CONFIDENCE_STYLE: Record<Estimate['confidence'], string> = {
+  high: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  medium: 'bg-sky-50 text-sky-800 border-sky-200',
+  low: 'bg-slate-100 text-slate-600 border-slate-200',
+};
 
 // Custom react-select styling to match the flat emerald design
 const customSelectStyles: StylesConfig<any, false> = {
@@ -84,18 +98,6 @@ const SOURCES: Record<Source, {
   },
 };
 
-// Identifies a supplier listing across sources, from its buy link.
-const listingKey = (url?: string): string | null => {
-  if (!url) return null;
-  const eld = url.match(/eldorado\.gg\/[^?#]*\/oa\/([0-9a-f-]{36})/i);
-  if (eld) return `eldorado:${eld[1].toLowerCase()}`;
-  if (/funpay/i.test(url)) {
-    const fp = url.match(/id=(\d+)/) || url.match(/lots\/(\d+)/);
-    if (fp) return `funpay:${fp[1]}`;
-  }
-  return null;
-};
-
 export default function FunPayExtractorPage() {
   const [source, setSource] = useState<Source>('funpay');
   const src = SOURCES[source];
@@ -111,7 +113,17 @@ export default function FunPayExtractorPage() {
   const [preferInstant, setPreferInstant] = useState(false); // FunPay is peer-to-peer manual delivery by default
   const [minSales, setMinSales] = useState('');
   const [minRating, setMinRating] = useState('');
-  const [sortBy, setSortBy] = useState<'sales' | 'rating' | 'price'>('sales');
+  const [sortBy, setSortBy] = useState<'sales' | 'rating' | 'price' | 'margin'>('sales');
+
+  // Eldorado market comparison (FunPay source only)
+  const [compareOn, setCompareOn] = useState(false);
+  const [eldGames, setEldGames] = useState<any[]>([]);
+  const [compareGameUrl, setCompareGameUrl] = useState('');
+  const [compareState, setCompareState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+  const [compareInfo, setCompareInfo] = useState('');
+  const [estimates, setEstimates] = useState<Record<string, Estimate>>({});
+  const [minMargin, setMinMargin] = useState('');
+  const [savingSearch, setSavingSearch] = useState(false);
 
   // Extraction games/categories list
   const [games, setGames] = useState<any[]>([]);
@@ -383,98 +395,27 @@ export default function FunPayExtractorPage() {
       }
       const productsSource = scraperRes.products || [];
 
-      const results: any[] = [];
-      const includeWord = includeKeyword.trim().toLowerCase();
-
-      // Strict exclusions. FunPay lot pages mix in keys, top-ups and currency, so those words
-      // are always excluded there. Eldorado's API already returns accounts only, and account
-      // titles there often mention primogems/crystals, so only rentals are excluded by default.
-      const builtInExcludes = source === 'funpay'
-        ? ['key', 'top-up', 'top up', 'coin', 'bundle', 'crystal', 'primogem', 'currency', 'topup', 'crystals', 'rent', 'rental', 'renting', 'аренд']
-        : ['rent', 'rental', 'renting'];
-      const excludes = [
-        ...excludeKeywords.split(',').map(kw => kw.trim().toLowerCase()).filter(kw => kw.length > 0),
-        ...builtInExcludes
-      ];
-
-      const minVal = parseFloat(minPrice);
-      const maxVal = parseFloat(maxPrice);
-
-      productsSource.forEach((p: any) => {
-        const categoryName = p.categoryName || '';
-        const titleLower = p.title.toLowerCase();
-        const catLower = categoryName.toLowerCase();
-
-        // 1. Keyword check (title or category must include)
-        const matchesInclude = includeWord === '' || titleLower.includes(includeWord) || catLower.includes(includeWord);
-        if (!matchesInclude) return;
-
-        // 2. Strict Price Range check (strictly between min and max)
-        const price = Number(p.priceSell);
-        const minOk = isNaN(minVal) ? true : price > minVal;
-        const maxOk = isNaN(maxVal) ? true : price < maxVal;
-        if (!minOk || !maxOk) return;
-
-        // 3. Exclusions check
-        const matchesExclude = excludes.some(kw => titleLower.includes(kw) || catLower.includes(kw));
-        if (matchesExclude) return;
-
-        // 4. Incomplete or suspicious listing checks
-        if (!p.title || p.title.trim().length < 5) return;
-        if (p.priceSell === undefined || p.priceSell === null || p.priceSell <= 0) return;
-
-        // 5. Parse rating
-        const rating = p.rating || '5.0';
-        const ratingVal = parseFloat(rating);
-        const minRatingVal = parseFloat(minRating);
-        if (!isNaN(minRatingVal) && ratingVal < minRatingVal) return;
-
-        // 6. Parse sales
-        const sales = p.sales || '0';
-        const salesVal = parseInt(sales, 10);
-        const minSalesVal = parseInt(minSales, 10);
-        if (!isNaN(minSalesVal) && salesVal < minSalesVal) return;
-
-        // 7. Seller Name
-        const seller = p.seller || 'unknown';
-
-        // 8. Region/Server
-        const region = p.region || 'unknown';
-
-        // 9. Instant delivery
-        const isInstant = p.instant === true;
-        if (preferInstant && !isInstant) return;
-
-        const parsedStock = p.count !== undefined ? Number(p.count) : 99;
-        results.push({
-          id: p.id,
-          sourcePlatform: src.platform,
-          rawDetails: p.rawDetails,
-          title: p.title.trim(),
-          description: p.description || `Imported from ${src.label}: ${categoryName}`,
-          priceSell: price,
-          priceBuy: p.priceBuy !== undefined ? Number(p.priceBuy) : price * 0.75,
-          categoryId: p.categoryId !== undefined ? Number(p.categoryId) : 9999,
-          categoryName: categoryName,
-          count: parsedStock,
-          buyLink: p.buyLink,
-          sales: sales,
-          rating: rating,
-          seller: seller,
-          region: region,
-          instant: isInstant
-        });
-      });
-
-      // Deduplicate results by title
-      const seenTitles = new Set();
-      const dedupedResults = results.filter(item => {
-        if (!seenTitles.has(item.title)) {
-          seenTitles.add(item.title);
-          return true;
-        }
-        return false;
-      });
+      const filtered = filterListings(productsSource, {
+        keyword: includeKeyword, excludeKeywords, minPrice, maxPrice, minRating, minSales, instantOnly: preferInstant,
+      }, source);
+      const dedupedResults: any[] = filtered.map((p: any) => ({
+        id: p.id,
+        sourcePlatform: src.platform,
+        rawDetails: p.rawDetails,
+        title: p.title.trim(),
+        description: p.description || `Imported from ${src.label}: ${p.categoryName || ''}`,
+        priceSell: Number(p.priceSell),
+        priceBuy: p.priceBuy !== undefined ? Number(p.priceBuy) : Number(p.priceSell) * 0.75,
+        categoryId: p.categoryId !== undefined ? Number(p.categoryId) : 9999,
+        categoryName: p.categoryName || '',
+        count: p.count !== undefined ? Number(p.count) : 99,
+        buyLink: p.buyLink,
+        sales: p.sales || '0',
+        rating: p.rating || '5.0',
+        seller: p.seller || 'unknown',
+        region: p.region || 'unknown',
+        instant: p.instant === true,
+      }));
 
       // Sorting Logic (Default sales priority: Sales > Rating > Instant)
       dedupedResults.sort((a, b) => {
@@ -511,6 +452,8 @@ export default function FunPayExtractorPage() {
       });
 
       setExtractedData(dedupedResults);
+      setEstimates({});
+      setCompareState('idle');
       setHasRun(true);
     } catch (err: any) {
       console.error(err);
@@ -527,14 +470,122 @@ export default function FunPayExtractorPage() {
     }
   }, [sourceUrl, selectedGame]);
 
+  // ---- Eldorado market comparison ----
+  const canCompare = source === 'funpay';
+
+  useEffect(() => {
+    if (!compareOn || !canCompare || eldGames.length) return;
+    fetch('/api/eldorado-extractor/games').then((r) => (r.ok ? r.json() : [])).then((g) => setEldGames(Array.isArray(g) ? g : [])).catch(() => {});
+  }, [compareOn, canCompare, eldGames.length]);
+
+  // Pick the Eldorado game with the same name whenever the FunPay game changes.
+  useEffect(() => {
+    if (!selectedGame || eldGames.length === 0) return;
+    const name = String(selectedGame.name || '').replace(/&#039;/g, "'");
+    setCompareGameUrl(matchGameByName(name, eldGames)?.url || '');
+  }, [selectedGame, eldGames]);
+
+  const runCompare = async (items: any[]) => {
+    if (!compareGameUrl || items.length === 0) return;
+    setCompareState('loading');
+    setCompareInfo('');
+    try {
+      const eldGame = eldGames.find((g) => g.url === compareGameUrl);
+      const res = await fetch('/api/market/compare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gameUrl: compareGameUrl,
+          gameName: eldGame?.name || selectedGame?.name || '',
+          keyword: includeKeyword.trim(),
+          items: items.map((it) => ({ key: listingKey(it.buyLink) || String(it.id), title: it.title, price: it.priceSell })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Comparison failed');
+      setEstimates(data.estimates || {});
+      const n = Object.keys(data.estimates || {}).length;
+      setCompareInfo(`Compared with ${data.referenceCount} Eldorado listings of ${eldGame?.name || 'the game'}: ${n} of ${items.length} have enough similar listings for an estimate.`);
+      setCompareState('done');
+    } catch (err: any) {
+      setCompareInfo(err.message || 'Comparison failed');
+      setCompareState('error');
+    }
+  };
+
+  useEffect(() => {
+    if (compareOn && canCompare && compareGameUrl && extractedData.length > 0 && compareState === 'idle') {
+      runCompare(extractedData);
+    }
+  }, [compareOn, canCompare, compareGameUrl, extractedData, compareState]);
+
+  const estimateFor = (item: any): Estimate | undefined => estimates[listingKey(item.buyLink) || String(item.id)];
+
+  const displayedData = useMemo(() => {
+    const comparing = compareOn && canCompare && compareState === 'done';
+    let list = extractedData;
+    const mm = parseFloat(minMargin);
+    if (comparing && !isNaN(mm)) {
+      list = list.filter((it) => {
+        const e = estimateFor(it);
+        return e && e.confidence !== 'low' && e.marginPercent >= mm;
+      });
+    }
+    if (comparing && sortBy === 'margin') {
+      // Trustworthy estimates first; low-confidence ones only after them.
+      const rank = (it: any) => {
+        const e = estimateFor(it);
+        return e ? [e.confidence === 'low' ? 1 : 0, -e.marginPercent] : [2, 0];
+      };
+      list = [...list].sort((a, b) => {
+        const ra = rank(a), rb = rank(b);
+        return ra[0] - rb[0] || ra[1] - rb[1];
+      });
+    }
+    return list;
+  }, [extractedData, estimates, minMargin, sortBy, compareOn, canCompare, compareState]);
+
+  const handleSaveSearch = async () => {
+    if (!sourceUrl) return;
+    const comparing = compareOn && canCompare && compareGameUrl;
+    const defaultName = `${selectedGame?.name || src.label}${includeKeyword ? ` · ${includeKeyword}` : ''}${comparing ? ' deals' : ''}`;
+    const name = window.prompt(
+      comparing
+        ? `Name this alert. You'll be alerted about new ${src.label} listings that look at least ${minMargin || 30}% cheaper than similar Eldorado listings.`
+        : `Name this alert. You'll be alerted about new ${src.label} listings that match the current filters.`,
+      defaultName.replace(/&#039;/g, "'"),
+    );
+    if (name === null) return;
+    setSavingSearch(true);
+    try {
+      const res = await fetch('/api/saved-searches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name, source, url: sourceUrl, gameName: selectedGame?.name || '',
+          keyword: includeKeyword, excludeKeywords, minPrice, maxPrice, minRating, minSales, instantOnly: preferInstant,
+          compareEldoradoGameUrl: comparing ? compareGameUrl : undefined,
+          minMarginPercent: comparing ? (parseFloat(minMargin) || 30) : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save the search');
+      (window as any).showToast?.(`Saved "${data.name}". It runs in the background; manage it on the Alerts page.`, 'success');
+    } catch (err: any) {
+      (window as any).showToast?.(err.message, 'error');
+    } finally {
+      setSavingSearch(false);
+    }
+  };
+
   // Construct JSON output representation matching schema
   const jsonOutput = {
     success: true,
     source: `${source}-${selectedGame?.slug || 'game'}`,
     game: selectedGame?.name || 'Game',
     category: 'Accounts',
-    count: extractedData.length,
-    data: extractedData.map(item => ({
+    count: displayedData.length,
+    data: displayedData.map(item => ({
       title: item.title,
       price: item.priceSell,
       sales: item.sales,
@@ -824,8 +875,46 @@ export default function FunPayExtractorPage() {
                 <option value="sales">Reviews count (Proxy for sales)</option>
                 <option value="rating">Stars Rating (Highest first)</option>
                 <option value="price">Price (Lowest first)</option>
+                {compareOn && canCompare && <option value="margin">Best margin vs Eldorado</option>}
               </select>
             </div>
+
+            {/* Eldorado market comparison */}
+            {canCompare && (
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-700">📈 Compare with Eldorado prices</span>
+                    <span className="block text-[10px] text-slate-400">Estimate resale value from similar Eldorado listings</span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" checked={compareOn} onChange={(e) => setCompareOn(e.target.checked)} className="sr-only peer" aria-label="Compare with Eldorado prices" />
+                    <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                  </label>
+                </div>
+                {compareOn && (
+                  <>
+                    <div>
+                      <label htmlFor="compareGame" className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Eldorado game</label>
+                      <select id="compareGame" value={compareGameUrl}
+                        onChange={(e) => { setCompareGameUrl(e.target.value); setCompareState('idle'); setEstimates({}); }}
+                        className="w-full text-sm px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 text-slate-900 bg-white font-medium">
+                        <option value="">{eldGames.length ? 'Choose the matching game…' : 'Loading games…'}</option>
+                        {eldGames.map((g) => <option key={g.url} value={g.url}>{g.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="minMargin" className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Min margin % (optional)</label>
+                      <input id="minMargin" type="number" value={minMargin} onChange={(e) => setMinMargin(e.target.value)} placeholder="e.g. 40"
+                        className="w-full text-sm px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 text-slate-900 bg-white font-medium" />
+                    </div>
+                    <p className="text-[10px] text-slate-500 leading-snug">
+                      Estimates use Eldorado <em>asking</em> prices of listings with similar titles, after your Eldorado fee. Check the examples before buying.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Trigger Button */}
@@ -848,6 +937,14 @@ export default function FunPayExtractorPage() {
               </>
             )}
           </button>
+          <button
+            onClick={handleSaveSearch}
+            disabled={savingSearch || !sourceUrl}
+            className="w-full -mt-3 py-2 bg-white border border-slate-300 hover:border-emerald-600 hover:bg-emerald-50 text-slate-700 font-bold rounded-lg text-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Re-run these filters in the background and alert on new listings"
+          >
+            🔔 {savingSearch ? 'Saving…' : 'Alert me on new matches'}
+          </button>
         </div>
 
         {/* Results Column */}
@@ -857,7 +954,7 @@ export default function FunPayExtractorPage() {
           <div className="bg-white border border-slate-200 rounded-lg p-6">
             <div className="flex justify-between items-center border-b border-slate-100 pb-4 mb-6 select-none">
               <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <span>📋</span> Raw Extraction Console ({extractedData.length} matches)
+                <span>📋</span> Raw Extraction Console ({displayedData.length}{displayedData.length !== extractedData.length ? ` of ${extractedData.length}` : ''} matches)
               </h2>
               {extractedData.length > 0 && (
                 <button
@@ -885,7 +982,7 @@ export default function FunPayExtractorPage() {
                 <div className="w-10 h-10 rounded-full border-4 border-slate-100 border-t-emerald-600 animate-spin" />
                 <p className="text-sm font-semibold text-slate-500 animate-pulse">Running {src.label} filter queries...</p>
               </div>
-            ) : extractedData.length === 0 ? (
+            ) : displayedData.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                 <span className="text-4xl">🔍</span>
                 <h3 className="text-sm font-bold text-slate-700">No Listings Extracted</h3>
@@ -895,6 +992,12 @@ export default function FunPayExtractorPage() {
               </div>
             ) : (
               <div className="space-y-6">
+
+                {compareOn && canCompare && compareState !== 'idle' && (
+                  <div role="status" className={`text-xs font-medium rounded-lg border px-3 py-2 ${compareState === 'error' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                    {compareState === 'loading' ? 'Loading Eldorado listings for comparison…' : compareInfo}
+                  </div>
+                )}
 
                 {/* JSON Display */}
                 <div className="relative">
@@ -912,7 +1015,7 @@ export default function FunPayExtractorPage() {
                     Previewing Extracted Game Accounts
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {extractedData.map((item, idx) => (
+                    {displayedData.map((item, idx) => (
                       <div
                         key={idx}
                         onClick={() => handleCardClick(item)}
@@ -954,6 +1057,24 @@ export default function FunPayExtractorPage() {
                               🌐 {item.region}
                             </span>
                           </div>
+
+                          {(() => {
+                            const est = compareOn && canCompare ? estimateFor(item) : undefined;
+                            if (!est) return null;
+                            const loss = est.profit < 0;
+                            return (
+                              <div className={`text-[11px] rounded border px-2 py-1.5 ${CONFIDENCE_STYLE[est.confidence]}`}
+                                title={`Similar Eldorado listings:\n${est.examples.map((x) => `${money(x.price)} · ${x.title}`).join('\n')}`}>
+                                <span className="font-bold">Eldorado ~{money(est.price)}</span>
+                                <span> ({est.comparables} similar, {money(est.low)}–{money(est.high)})</span>
+                                <span className="mx-1">·</span>
+                                <span className={`font-bold ${loss ? 'text-red-700' : ''}`}>
+                                  {loss ? `loss ${money(-est.profit)}` : `+${money(est.profit)}`} ({Math.round(est.marginPercent)}%)
+                                </span>
+                                <span className="ml-1 opacity-75">· {est.confidence} confidence</span>
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Bottom: Price tag & Copy button & Create Product button */}

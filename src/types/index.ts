@@ -135,6 +135,8 @@ export interface SavedSearch {
   enabled: boolean;
   createdAt: string;
   lastRunAt?: string;
+  lastSummary?: string;
+  lastOk?: boolean;
 }
 
 export interface AppAlert {

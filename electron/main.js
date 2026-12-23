@@ -12,7 +12,7 @@ const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 let mainWindow = null;
 let nextProcess = null; // Next.js process handle for dev
 let server = null;      // Next.js server handle for production
-let buyLinkMonitorInterval = null;
+let alertPollInterval = null;
 
 // Folder that holds data/data.json and uploads/.
 // Override with the APPDATA_DIR environment variable. Otherwise: the project
@@ -126,12 +126,14 @@ function startProdServer(port) {
   });
 }
 
-function runBuyLinkMonitor(port) {
+// The server's background jobs (stock sync, link checks, saved searches) create
+// alerts; this shows the new ones as desktop notifications.
+function pollAlerts(port) {
   const request = http.request({
     hostname: '127.0.0.1',
     port,
-    path: '/api/products/check-buy-links',
-    method: 'POST',
+    path: '/api/alerts?notify=1',
+    method: 'GET',
     headers: authHeaders(),
   }, (response) => {
     let body = '';
@@ -139,34 +141,39 @@ function runBuyLinkMonitor(port) {
     response.on('data', (chunk) => { body += chunk; });
     response.on('end', () => {
       if (response.statusCode !== 200) {
-        console.warn(`[Buy Link Monitor] Check failed with HTTP ${response.statusCode}`);
+        console.warn(`[Alerts] Poll failed with HTTP ${response.statusCode}`);
         return;
       }
-
       try {
-        const result = JSON.parse(body);
-        const failedLinks = Array.isArray(result.failedLinks) ? result.failedLinks : [];
-        if (failedLinks.length === 0 || !Notification.isSupported()) return;
-
-        const names = failedLinks.slice(0, 3).map((link) => link.title).join(', ');
-        const extra = failedLinks.length > 3 ? ` and ${failedLinks.length - 3} more` : '';
-        new Notification({
-          title: 'Buy Link Unavailable',
-          body: `${names}${extra}. Check the Products page for details.`,
-        }).show();
+        const parsed = JSON.parse(body);
+        const alerts = Array.isArray(parsed.alerts) ? parsed.alerts : [];
+        if (alerts.length === 0 || !Notification.isSupported()) return;
+        const show = (title, text) => {
+          const n = new Notification({ title, body: text });
+          n.on('click', () => {
+            if (!mainWindow) return;
+            mainWindow.loadURL(`http://localhost:${port}/alerts`);
+            mainWindow.show();
+            mainWindow.focus();
+          });
+          n.show();
+        };
+        if (alerts.length <= 3) {
+          for (const a of alerts) show(a.title, a.message);
+        } else {
+          show(`${alerts.length} new alerts`, alerts.slice(0, 3).map((a) => a.title).join('\n'));
+        }
       } catch (error) {
-        console.error('[Buy Link Monitor] Invalid response:', error);
+        console.error('[Alerts] Invalid response:', error);
       }
     });
   });
-
-  request.on('error', (error) => console.error('[Buy Link Monitor] Request failed:', error));
+  request.on('error', (error) => console.error('[Alerts] Request failed:', error));
   request.end();
 }
 
-function startBuyLinkMonitor(port) {
-  runBuyLinkMonitor(port);
-  buyLinkMonitorInterval = setInterval(() => runBuyLinkMonitor(port), 5 * 60 * 1000);
+function startAlertPolling(port) {
+  alertPollInterval = setInterval(() => pollAlerts(port), 60 * 1000);
 }
 // Creates the centered desktop browser window
 function createWindow(port) {
@@ -213,7 +220,7 @@ app.whenReady().then(async () => {
     }
 
     createWindow(port);
-    startBuyLinkMonitor(port);
+    startAlertPolling(port);
   } catch (err) {
     console.error('[Electron] Failed to start application:', err);
     app.quit();
@@ -222,9 +229,9 @@ app.whenReady().then(async () => {
 
 // Enforce cleanup on application shutdown
 app.on('window-all-closed', () => {
-  if (buyLinkMonitorInterval) {
-    clearInterval(buyLinkMonitorInterval);
-    buyLinkMonitorInterval = null;
+  if (alertPollInterval) {
+    clearInterval(alertPollInterval);
+    alertPollInterval = null;
   }
   if (nextProcess) {
     console.log('[Electron] Terminating Next.js child process...');

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import type { AppSettings } from '@/types';
 import { SELLING_PLATFORM_NAMES, money, suggestSellPrice } from '@/lib/pricing';
 
-type JobStatus = { name: string; lastRun: string; ok: boolean; summary: string };
+type JobStatus = { name: string; label: string; lastRun: string; ok: boolean; summary: string; running: boolean; intervalMinutes: number };
 
 const inputCls = 'mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none';
 const labelCls = 'block text-xs font-semibold text-slate-500 uppercase tracking-wider';
@@ -20,10 +20,26 @@ export default function SettingsPage() {
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [saving, setSaving] = useState(false);
   const [exampleCost, setExampleCost] = useState('10');
+  const [runningJob, setRunningJob] = useState<string | null>(null);
+
+  const loadJobs = () => fetch('/api/jobs').then((r) => (r.ok ? r.json() : [])).then(setJobs).catch(() => setJobs([]));
+
+  const runJobNow = async (name: string) => {
+    setRunningJob(name);
+    try {
+      const res = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+      const data = await res.json();
+      (window as any).showToast?.(data.summary || data.error || 'Done', res.ok ? 'success' : 'error');
+      window.dispatchEvent(new Event('alerts-changed'));
+    } finally {
+      setRunningJob(null);
+      loadJobs();
+    }
+  };
 
   useEffect(() => {
     fetch('/api/settings').then((r) => r.json()).then(setSettings);
-    fetch('/api/jobs').then((r) => (r.ok ? r.json() : [])).then(setJobs).catch(() => setJobs([]));
+    loadJobs();
   }, []);
 
   if (!settings) return <div className="h-64 bg-white border border-slate-200 rounded-lg animate-pulse" />;
@@ -177,9 +193,18 @@ export default function SettingsPage() {
         {jobs.length > 0 && (
           <ul className="text-xs divide-y divide-slate-100 border border-slate-200 rounded-lg">
             {jobs.map((j) => (
-              <li key={j.name} className="px-3 py-2 flex flex-wrap justify-between gap-2">
-                <span className="font-semibold text-slate-700">{JOB_LABELS[j.name] || j.name}</span>
-                <span className={j.ok ? 'text-slate-500' : 'text-red-600'}>{j.ok ? '✓' : '⚠'} {new Date(j.lastRun).toLocaleString()} — {j.summary}</span>
+              <li key={j.name} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-semibold text-slate-700">{JOB_LABELS[j.name] || j.label || j.name}</span>
+                  <span className={`block ${j.ok ? 'text-slate-500' : 'text-red-600'}`}>
+                    {j.lastRun ? `${j.ok ? '✓' : '⚠ failed'} ${new Date(j.lastRun).toLocaleString()} — ${j.summary}` : 'Not run yet'}
+                    {j.intervalMinutes === 0 && ' · off'}
+                  </span>
+                </div>
+                <button onClick={() => runJobNow(j.name)} disabled={runningJob !== null || j.running}
+                  className="px-3 py-1 rounded-lg font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 disabled:opacity-50 cursor-pointer shrink-0">
+                  {runningJob === j.name || j.running ? 'Running…' : 'Run now'}
+                </button>
               </li>
             ))}
           </ul>
