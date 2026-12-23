@@ -54,7 +54,7 @@ export default function BrokenLinksPage() {
     const total = products.filter(
       (p) =>
         p.buyLink?.trim() &&
-        /funpay/i.test(p.buyLink) &&
+        /funpay|eldorado/i.test(p.buyLink) &&
         (selectedCategoryId === 'all' || p.categoryId === selectedCategoryId)
     ).length;
     setCheckProgress({ done: 0, total });
@@ -122,6 +122,38 @@ export default function BrokenLinksPage() {
     }
   };
 
+  const [pausing, setPausing] = useState(false);
+
+  // Live listings of yours (not the supplier's own FunPay row).
+  const liveRows = (p: Product) => (p.platformSellList || []).filter((r) => r.isSell === true && r.platform.toLowerCase() !== 'funpay');
+
+  const handlePause = async (targets: Product[]) => {
+    const ids = targets.filter((p) => liveRows(p).length > 0).map((p) => p.id);
+    if (ids.length === 0) return;
+    if (!window.confirm(`Pause the live listings of ${ids.length} product(s)? G2G and U7 listings are paused through their APIs; others are listed for you to pause by hand.`)) return;
+    setPausing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/products/pause-listings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, reason: 'supplier link broken' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Pause failed');
+      const all = (data.results || []).flatMap((r: any) => r.results);
+      const ok = all.filter((r: any) => r.ok).length;
+      const manual = all.filter((r: any) => !r.ok).map((r: any) => r.platform);
+      await fetchProducts();
+      setSuccessMsg(`Paused ${ok} listing(s).${manual.length ? ` Pause by hand on: ${[...new Set(manual)].join(', ')}.` : ''}`);
+      setTimeout(() => setSuccessMsg(null), 8000);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Pause failed');
+    } finally {
+      setPausing(false);
+    }
+  };
+
   const handleMute = async (product: Product) => {
     setFixingId(product.id);
     setError(null);
@@ -152,7 +184,7 @@ export default function BrokenLinksPage() {
   const allWithBuyLink = products.filter(
     (p) =>
       p.buyLink?.trim() &&
-      /funpay/i.test(p.buyLink) &&
+      /funpay|eldorado/i.test(p.buyLink) &&
       (selectedCategoryId === 'all' || p.categoryId === selectedCategoryId)
   );
 
@@ -171,7 +203,7 @@ export default function BrokenLinksPage() {
           (p) =>
             p.isBuyLinkBroken === true &&
             p.buyLink?.trim() &&
-            /funpay/i.test(p.buyLink) &&
+            /funpay|eldorado/i.test(p.buyLink) &&
             (selectedCategoryId === 'all' || p.categoryId === selectedCategoryId)
         )
         .map((p) => ({ ...p, reason: 'Previously detected as broken — run check to verify' }));
@@ -236,6 +268,17 @@ export default function BrokenLinksPage() {
               <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
               {brokenCount} broken
             </span>
+          )}
+
+          {filtered.some((p) => liveRows(p).length > 0) && (
+            <button
+              type="button"
+              onClick={() => handlePause(filtered)}
+              disabled={pausing}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-60 transition-colors"
+            >
+              {pausing ? 'Pausing…' : `⏸ Pause all live listings (${filtered.filter((p) => liveRows(p).length > 0).length})`}
+            </button>
           )}
 
           <button
@@ -429,6 +472,12 @@ export default function BrokenLinksPage() {
                       {reason}
                     </p>
 
+                    {liveRows(product).length > 0 && (
+                      <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2 inline-block">
+                        Still listed for sale on {liveRows(product).map((r) => r.platform).join(', ')}
+                      </p>
+                    )}
+
                     {/* URL */}
                     {product.buyLink && (
                       <a
@@ -475,6 +524,17 @@ export default function BrokenLinksPage() {
                       )}
                       Mark Fixed
                     </button>
+
+                    {liveRows(product).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handlePause([product])}
+                        disabled={pausing}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50 transition-colors"
+                      >
+                        ⏸ Pause listings
+                      </button>
+                    )}
 
                     <button
                       type="button"

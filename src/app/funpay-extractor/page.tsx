@@ -5,6 +5,7 @@ import Select, { StylesConfig } from 'react-select';
 import type { AppSettings } from '@/types';
 import { suggestSellPrice, money } from '@/lib/pricing';
 import { filterListings, listingKey, matchGameByName } from '@/lib/listings';
+import { supplierKey, type SupplierRow } from '@/lib/suppliers';
 
 type Estimate = {
   price: number; low: number; high: number; comparables: number;
@@ -124,6 +125,14 @@ export default function FunPayExtractorPage() {
   const [estimates, setEstimates] = useState<Record<string, Estimate>>({});
   const [minMargin, setMinMargin] = useState('');
   const [savingSearch, setSavingSearch] = useState(false);
+  // Your history with each seller (bought / bad accounts), keyed by source|seller
+  const [supplierHistory, setSupplierHistory] = useState<Map<string, SupplierRow>>(new Map());
+
+  useEffect(() => {
+    fetch('/api/suppliers').then((r) => (r.ok ? r.json() : [])).then((rows: SupplierRow[]) => {
+      setSupplierHistory(new Map(rows.filter((r) => r.seller).map((r) => [r.key, r])));
+    }).catch(() => {});
+  }, []);
 
   // Extraction games/categories list
   const [games, setGames] = useState<any[]>([]);
@@ -1053,6 +1062,17 @@ export default function FunPayExtractorPage() {
                             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                               👤 {item.seller}
                             </span>
+                            {(() => {
+                              const h = supplierHistory.get(supplierKey(src.platform, item.seller));
+                              if (!h) return null;
+                              const bad = h.problems > 0;
+                              return (
+                                <span title={`You bought ${h.bought} and sold ${h.sold} from this seller; ${h.problems} bad account(s).`}
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${bad ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                                  {bad ? `⚠ ${h.problems} bad of ${Math.max(h.bought, h.sold)} bought` : `✓ bought ${h.bought}× before`}
+                                </span>
+                              );
+                            })()}
                             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                               🌐 {item.region}
                             </span>
