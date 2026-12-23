@@ -14,11 +14,26 @@ let nextProcess = null; // Next.js process handle for dev
 let server = null;      // Next.js server handle for production
 let buyLinkMonitorInterval = null;
 
+// Folder that holds data/data.json and uploads/.
+// Override with the APPDATA_DIR environment variable. Otherwise: the project
+// folder in development, and the per-user app data folder when installed
+// (e.g. %APPDATA%\\Game Management).
+function getDataDir() {
+  if (process.env.APPDATA_DIR) return process.env.APPDATA_DIR;
+  return isDev ? path.join(__dirname, '..') : app.getPath('userData');
+}
+
+// Optional Basic auth header for the app's own requests when APP_PASSWORD is set.
+function authHeaders() {
+  const password = process.env.APP_PASSWORD;
+  return password ? { Authorization: 'Basic ' + Buffer.from('app:' + password).toString('base64') } : {};
+}
+
 // Helper function to find the first available port starting from a given port
 function getAvailablePort(startPort) {
   return new Promise((resolve) => {
     const srv = net.createServer();
-    srv.listen(startPort, () => {
+    srv.listen(startPort, '127.0.0.1', () => {
       const port = srv.address().port;
       srv.close(() => resolve(port));
     });
@@ -34,16 +49,15 @@ function startDevServer(port) {
   return new Promise((resolve, reject) => {
     console.log(`[Electron] Spawning Next.js dev server on port ${port}...`);
 
-    const projectPath = 'C:\\Users\\chafi\\Desktop\\digital product\\game-management';
     const env = {
       ...process.env,
       PORT: port.toString(),
-      APPDATA_DIR: projectPath
+      APPDATA_DIR: getDataDir()
     };
 
     // Spawn node directly pointing to Next.js CLI binary to ensure clean signals on Windows
     const nextBin = path.join(__dirname, '..', 'node_modules', 'next', 'dist', 'bin', 'next');
-    nextProcess = spawn('node', [nextBin, 'dev', '-p', port.toString()], {
+    nextProcess = spawn('node', [nextBin, 'dev', '-H', '127.0.0.1', '-p', port.toString()], {
       cwd: path.join(__dirname, '..'),
       env
     });
@@ -58,7 +72,7 @@ function startDevServer(port) {
 
     // Poll the Next.js home page until it is successfully up
     const pollInterval = setInterval(() => {
-      const req = http.get(`http://localhost:${port}`, (res) => {
+      const req = http.get(`http://127.0.0.1:${port}`, (res) => {
         if (res.statusCode === 200) {
           clearInterval(pollInterval);
           console.log('[Electron] Next.js dev server is ready!');
@@ -86,8 +100,7 @@ function startProdServer(port) {
       const appPath = path.join(__dirname, '..');
 
       // Inject configuration and path environment variables
-      const projectPath = 'C:\\Users\\chafi\\Desktop\\digital product\\game-management';
-      process.env.APPDATA_DIR = projectPath;
+      process.env.APPDATA_DIR = getDataDir();
       process.env.PORT = port.toString();
       process.env.NEXT_TELEMETRY_DISABLED = '1';
 
@@ -102,7 +115,7 @@ function startProdServer(port) {
         handle(req, res, parsedUrl);
       });
 
-      server.listen(port, (err) => {
+      server.listen(port, '127.0.0.1', (err) => {
         if (err) return reject(err);
         console.log(`[Electron] Programmatic Next.js production server ready on http://localhost:${port}`);
         resolve();
@@ -115,10 +128,11 @@ function startProdServer(port) {
 
 function runBuyLinkMonitor(port) {
   const request = http.request({
-    hostname: 'localhost',
+    hostname: '127.0.0.1',
     port,
     path: '/api/products/check-buy-links',
     method: 'POST',
+    headers: authHeaders(),
   }, (response) => {
     let body = '';
     response.setEncoding('utf8');
@@ -167,6 +181,14 @@ function createWindow(port) {
       contextIsolation: true,  // Enforces secure sandboxed rendering
       nodeIntegration: false,   // Disables node APIs inside browser window context
     },
+  });
+
+  // Answer the app's own Basic-auth prompt automatically when APP_PASSWORD is set.
+  mainWindow.webContents.on('login', (event, details, authInfo, callback) => {
+    if (process.env.APP_PASSWORD && authInfo.host === 'localhost') {
+      event.preventDefault();
+      callback('app', process.env.APP_PASSWORD);
+    }
   });
 
   mainWindow.loadURL(`http://localhost:${port}`);

@@ -45,3 +45,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# app data (contains account credentials - never commit)
+/data/data.json
+/data/data.json.*.tmp
+/data/backups/
