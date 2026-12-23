@@ -51,7 +51,52 @@ const customSelectStyles: StylesConfig<any, false> = {
   })
 };
 
+type Source = 'funpay' | 'eldorado';
+
+const SOURCES: Record<Source, {
+  label: string;
+  platform: string;
+  home: string;
+  gamesApi: string;
+  scrapeApi: string;
+  urlPlaceholder: string;
+  isDefaultGame: (g: any) => boolean;
+}> = {
+  funpay: {
+    label: 'FunPay',
+    platform: 'FunPay',
+    home: 'https://funpay.com/en/',
+    gamesApi: '/api/funpay-extractor/games',
+    scrapeApi: '/api/funpay-extractor/scrape',
+    urlPlaceholder: 'https://funpay.com/en/lots/696/',
+    isDefaultGame: (g) => g.lotId === '696' || g.slug === 'genshin-impact',
+  },
+  eldorado: {
+    label: 'Eldorado',
+    platform: 'Eldorado',
+    home: 'https://www.eldorado.gg/',
+    gamesApi: '/api/eldorado-extractor/games',
+    scrapeApi: '/api/eldorado-extractor/scrape',
+    urlPlaceholder: 'https://www.eldorado.gg/genshin-impact-accounts/a/39-0-0',
+    isDefaultGame: (g) => g.gameId === '39',
+  },
+};
+
+// Identifies a supplier listing across sources, from its buy link.
+const listingKey = (url?: string): string | null => {
+  if (!url) return null;
+  const eld = url.match(/eldorado\.gg\/[^?#]*\/oa\/([0-9a-f-]{36})/i);
+  if (eld) return `eldorado:${eld[1].toLowerCase()}`;
+  if (/funpay/i.test(url)) {
+    const fp = url.match(/id=(\d+)/) || url.match(/lots\/(\d+)/);
+    if (fp) return `funpay:${fp[1]}`;
+  }
+  return null;
+};
+
 export default function FunPayExtractorPage() {
+  const [source, setSource] = useState<Source>('funpay');
+  const src = SOURCES[source];
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,8 +132,8 @@ export default function FunPayExtractorPage() {
   // Clicked/selected card tracking state
   const [clickedCardIds, setClickedCardIds] = useState<Set<any>>(new Set());
 
-  // Existing products in local database tracker (by FunPay ID)
-  const [existingFunPayIds, setExistingFunPayIds] = useState<Set<string>>(new Set());
+  // Supplier listings that already exist as products (see listingKey)
+  const [existingListingKeys, setExistingListingKeys] = useState<Set<string>>(new Set());
 
   // Helper to open external links in default system browser (Chrome)
   const handleOpenLink = (url: string) => {
@@ -97,13 +142,6 @@ export default function FunPayExtractorPage() {
     } else {
       window.open(url, '_blank');
     }
-  };
-
-  // Helper to extract FunPay lot ID from URL link
-  const extractFunPayId = (url?: string): string | null => {
-    if (!url) return null;
-    const match = url.match(/id=(\d+)/) || url.match(/lots\/(\d+)/);
-    return match ? match[1] : null;
   };
 
   // Toggle card click selection state and open the external link
@@ -120,36 +158,41 @@ export default function FunPayExtractorPage() {
     handleOpenLink(item.buyLink);
   };
 
-  // Fetch games list and local categories on mount
+  // Load the selected source's game list whenever the source changes
   useEffect(() => {
+    let cancelled = false;
     async function loadGames() {
       setLoading(true);
+      setGames([]);
+      setSelectedGame(null);
+      setSourceUrl('');
+      setExtractedData([]);
+      setHasRun(false);
       try {
-        const res = await fetch('/api/funpay-extractor/games');
-        if (res.ok) {
-          const data = await res.json();
-          setGames(data);
-
-          // Find default Genshin Impact game selection (lotId is 696 for accounts)
-          const defaultGame = data.find((g: any) => g.lotId === '696' || g.slug === 'genshin-impact');
-          if (defaultGame) {
-            setSelectedGame(defaultGame);
-            setSourceUrl(defaultGame.url);
-          } else if (data.length > 0) {
-            setSelectedGame(data[0]);
-            setSourceUrl(data[0].url);
-          }
-        } else {
-          setError('Failed to fetch game list from FunPay.');
+        const res = await fetch(SOURCES[source].gamesApi);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Failed to fetch game list from ${SOURCES[source].label}.`);
+        if (cancelled) return;
+        setGames(data);
+        const defaultGame = data.find(SOURCES[source].isDefaultGame) || data[0];
+        if (defaultGame) {
+          setSelectedGame(defaultGame);
+          setSourceUrl(defaultGame.url);
         }
-      } catch (e) {
+      } catch (e: any) {
         console.error('Failed to load games:', e);
-        setError('Failed to load game list.');
+        if (!cancelled) setError(e.message || 'Failed to load game list.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
+    setError(null);
+    loadGames();
+    return () => { cancelled = true; };
+  }, [source]);
 
+  // Fetch local categories and existing products on mount
+  useEffect(() => {
     async function loadLocalCategories() {
       try {
         const res = await fetch('/api/categories');
@@ -167,23 +210,18 @@ export default function FunPayExtractorPage() {
         const res = await fetch('/api/products');
         if (res.ok) {
           const productsList = await res.json();
-          const idsSet = new Set<string>();
+          const keys = new Set<string>();
           productsList.forEach((prod: any) => {
-            if (prod.buyLink) {
-              const fpId = extractFunPayId(prod.buyLink);
-              if (fpId) {
-                idsSet.add(fpId);
-              }
-            }
+            const key = listingKey(prod.buyLink);
+            if (key) keys.add(key);
           });
-          setExistingFunPayIds(idsSet);
+          setExistingListingKeys(keys);
         }
       } catch (e) {
         console.error('Failed to load existing products:', e);
       }
     }
 
-    loadGames();
     loadLocalCategories();
     loadExistingProducts();
   }, []);
@@ -194,13 +232,16 @@ export default function FunPayExtractorPage() {
     setProductCreationStatus('Scraping...');
 
     try {
-      // 1. Fetch details from the listing URL
-      const detailsRes = await fetch(`/api/funpay-extractor/details?url=${encodeURIComponent(item.buyLink)}`);
-      if (!detailsRes.ok) {
-        throw new Error('Failed to fetch offer details from FunPay.');
+      // 1. Listing details: Eldorado results already carry them; FunPay needs the offer page
+      let rawDetailsText: string = item.rawDetails || '';
+      if (!rawDetailsText) {
+        const detailsRes = await fetch(`/api/funpay-extractor/details?url=${encodeURIComponent(item.buyLink)}`);
+        if (!detailsRes.ok) {
+          throw new Error(`Failed to fetch offer details from ${item.sourcePlatform || 'FunPay'}.`);
+        }
+        const detailsData = await detailsRes.json();
+        rawDetailsText = detailsData.rawDetails || item.title;
       }
-      const detailsData = await detailsRes.json();
-      const rawDetailsText = detailsData.rawDetails || item.title;
 
       // 2. Call AI Listing generator using DeepSeek
       setProductCreationStatus('AI Details...');
@@ -218,7 +259,7 @@ export default function FunPayExtractorPage() {
       }
       const aiData = await aiRes.json();
       const generatedTitle = aiData.title || item.title;
-      const generatedDescription = aiData.description || `Imported from FunPay: ${item.categoryName}`;
+      const generatedDescription = aiData.description || `Imported from ${item.sourcePlatform || 'FunPay'}: ${item.categoryName}`;
 
       // 3. Resolve category ID (case-insensitive game name lookup)
       setProductCreationStatus('Category...');
@@ -253,24 +294,19 @@ export default function FunPayExtractorPage() {
         title: generatedTitle,
         description: generatedDescription,
         priceSell: Number((Number(item.priceSell) * 3).toFixed(1)), // TRIPLE FOR SELLING PRICE (1 decimal place)
-        priceBuy: Number(item.priceSell),      // MAPPED BUY PRICE IS FUNPAY PRICE
+        priceBuy: Number(item.priceSell),      // BUY PRICE IS THE SUPPLIER'S PRICE
         categoryId: Number(targetCategoryId),
         count: 1, // HARDCODED QTY TO 1
-        platformSellList: [
+        // FunPay keeps its existing supplier row. Eldorado is also one of your *selling*
+        // platforms, so an Eldorado supplier row would show up as your own Eldorado
+        // listing; for Eldorado the supplier is recorded in buyLink only.
+        platformSellList: item.sourcePlatform === 'Eldorado' ? [] : [
           {
             platform: 'FunPay',
             link: item.buyLink,
             isSell: true,
             countSell: 1, // HARDCODED QTY TO 1
             priceSell: Number(item.priceSell)
-          },
-          {
-            platform: 'Playhub',
-            link: '',
-            isSell: false,
-            countSell: 0,
-            priceSell: Number((Number(item.priceSell) * 3).toFixed(1)), // TRIPLE FOR PLAYHUB SELLING (1 decimal place)
-            offerId: ''
           }
         ],
         buyLink: item.buyLink,
@@ -292,12 +328,12 @@ export default function FunPayExtractorPage() {
         throw new Error(prodErr.error || 'Failed to save product in database.');
       }
 
-      // Add the FunPay ID to the existing list immediately
-      const savedFunPayId = extractFunPayId(item.buyLink) || (item.id ? String(item.id) : null);
-      if (savedFunPayId) {
-        setExistingFunPayIds(prev => {
+      // Mark the listing as already imported immediately
+      const savedKey = listingKey(item.buyLink);
+      if (savedKey) {
+        setExistingListingKeys(prev => {
           const next = new Set(prev);
-          next.add(savedFunPayId);
+          next.add(savedKey);
           return next;
         });
       }
@@ -320,21 +356,34 @@ export default function FunPayExtractorPage() {
     setClickedCardIds(new Set());
 
     try {
-      const res = await fetch(`/api/funpay-extractor/scrape?url=${encodeURIComponent(sourceUrl)}`);
-      if (!res.ok) {
-        throw new Error('Failed to scrape live data from FunPay.');
+      const params = new URLSearchParams({ url: sourceUrl });
+      if (source === 'eldorado') {
+        // Eldorado filters on its side, so the 500 offers fetched are the relevant ones
+        if (includeKeyword.trim()) params.set('q', includeKeyword.trim());
+        if (minPrice.trim()) params.set('min', minPrice.trim());
+        if (maxPrice.trim()) params.set('max', maxPrice.trim());
+        if (preferInstant) params.set('instant', '1');
+        if (sortBy === 'price') params.set('sort', 'price');
       }
+      const res = await fetch(`${src.scrapeApi}?${params.toString()}`);
       const scraperRes = await res.json();
+      if (!res.ok) {
+        throw new Error(scraperRes.error || `Failed to load live data from ${src.label}.`);
+      }
       const productsSource = scraperRes.products || [];
 
       const results: any[] = [];
       const includeWord = includeKeyword.trim().toLowerCase();
 
-      // Strict exclusions (includes keys, topups, currency, etc. as specified by the user)
+      // Strict exclusions. FunPay lot pages mix in keys, top-ups and currency, so those words
+      // are always excluded there. Eldorado's API already returns accounts only, and account
+      // titles there often mention primogems/crystals, so only rentals are excluded by default.
+      const builtInExcludes = source === 'funpay'
+        ? ['key', 'top-up', 'top up', 'coin', 'bundle', 'crystal', 'primogem', 'currency', 'topup', 'crystals', 'rent', 'rental', 'renting', 'аренд']
+        : ['rent', 'rental', 'renting'];
       const excludes = [
         ...excludeKeywords.split(',').map(kw => kw.trim().toLowerCase()).filter(kw => kw.length > 0),
-        'key', 'top-up', 'top up', 'coin', 'bundle', 'crystal', 'primogem', 'currency', 'topup', 'crystals',
-        'rent', 'rental', 'renting', 'аренд'
+        ...builtInExcludes
       ];
 
       const minVal = parseFloat(minPrice);
@@ -388,22 +437,15 @@ export default function FunPayExtractorPage() {
         const parsedStock = p.count !== undefined ? Number(p.count) : 99;
         results.push({
           id: p.id,
+          sourcePlatform: src.platform,
+          rawDetails: p.rawDetails,
           title: p.title.trim(),
-          description: p.description || `Imported from FunPay: ${categoryName}`,
+          description: p.description || `Imported from ${src.label}: ${categoryName}`,
           priceSell: price,
           priceBuy: p.priceBuy !== undefined ? Number(p.priceBuy) : price * 0.75,
           categoryId: p.categoryId !== undefined ? Number(p.categoryId) : 9999,
           categoryName: categoryName,
           count: parsedStock,
-          platformSellList: [
-            {
-              platform: 'FunPay',
-              link: p.buyLink,
-              isSell: true,
-              countSell: parsedStock,
-              priceSell: price
-            }
-          ],
           buyLink: p.buyLink,
           sales: sales,
           rating: rating,
@@ -461,7 +503,7 @@ export default function FunPayExtractorPage() {
       setHasRun(true);
     } catch (err: any) {
       console.error(err);
-      (window as any).showToast(err.message || 'Scraper failed to parse FunPay listings.', 'error');
+      (window as any).showToast(err.message || `Failed to load ${src.label} listings.`, 'error');
     } finally {
       setIsExtracting(false);
     }
@@ -477,7 +519,7 @@ export default function FunPayExtractorPage() {
   // Construct JSON output representation matching schema
   const jsonOutput = {
     success: true,
-    source: `funpay-${selectedGame?.slug || 'game'}`,
+    source: `${source}-${selectedGame?.slug || 'game'}`,
     game: selectedGame?.name || 'Game',
     category: 'Accounts',
     count: extractedData.length,
@@ -520,12 +562,20 @@ export default function FunPayExtractorPage() {
         <span className="text-3xl">⚠️</span>
         <h3 className="text-lg font-bold">Extraction Interface Error</h3>
         <p className="text-sm font-semibold">{error}</p>
-        <button
-          onClick={() => window.location.reload()}
-          className="mt-2 inline-flex items-center px-4 py-2 bg-red-650 hover:bg-red-500 text-white font-semibold rounded-lg text-sm transition-all cursor-pointer"
-        >
-          Retry
-        </button>
+        <div className="flex justify-center gap-2">
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-2 inline-flex items-center px-4 py-2 bg-red-650 hover:bg-red-500 text-white font-semibold rounded-lg text-sm transition-all cursor-pointer"
+          >
+            Retry
+          </button>
+          <button
+            onClick={() => setSource(source === 'funpay' ? 'eldorado' : 'funpay')}
+            className="mt-2 inline-flex items-center px-4 py-2 bg-white border border-red-200 hover:bg-red-50 text-red-700 font-semibold rounded-lg text-sm transition-all cursor-pointer"
+          >
+            Switch to {source === 'funpay' ? 'Eldorado' : 'FunPay'}
+          </button>
+        </div>
       </div>
     );
   }
@@ -537,28 +587,28 @@ export default function FunPayExtractorPage() {
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl text-slate-900 flex flex-wrap items-center gap-3">
             <span className="bg-gradient-to-r from-emerald-600 to-teal-500 bg-clip-text text-transparent">
-              FunPay Data Extraction
+              Supplier Data Extraction
             </span>
             <span className="text-sm font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-250 select-none">
-              FunPay Feed
+              {src.label} Feed
             </span>
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            Extract, filter, and normalize game account listings from FunPay using custom rules.
+            Extract, filter, and normalize game account listings from FunPay or Eldorado using custom rules.
           </p>
         </div>
         <a
-          href="https://funpay.com/en/"
+          href={src.home}
           onClick={(e) => {
             e.preventDefault();
-            handleOpenLink('https://funpay.com/en/');
+            handleOpenLink(src.home);
           }}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:border-slate-350 rounded-lg hover:bg-slate-50 transition-all duration-200 select-none w-fit group shadow-none"
         >
           <span className="text-sm">🛍️</span>
-          <span>Go to FunPay</span>
+          <span>Go to {src.label}</span>
           <span className="text-[10px] text-slate-400 group-hover:translate-x-0.5 transition-transform duration-200">➔</span>
         </a>
       </div>
@@ -572,6 +622,29 @@ export default function FunPayExtractorPage() {
           </h2>
 
           <div className="space-y-4">
+            {/* Supplier source switch */}
+            <div>
+              <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 select-none">
+                Supplier Source
+              </span>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                {(Object.keys(SOURCES) as Source[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSource(key)}
+                    disabled={isExtracting}
+                    className={`py-1.5 rounded-md text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${source === key
+                      ? 'bg-white text-emerald-700 border border-emerald-200'
+                      : 'text-slate-500 hover:text-slate-800 border border-transparent'
+                      }`}
+                  >
+                    {SOURCES[key].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Game Category Dropdown Selector */}
             <div>
               <label htmlFor="gameSelect" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 select-none">
@@ -579,7 +652,7 @@ export default function FunPayExtractorPage() {
               </label>
               <Select
                 id="gameSelect"
-                instanceId="funpay-game-select-dropdown"
+                instanceId="supplier-game-select-dropdown"
                 options={games.map(g => ({
                   value: g.url,
                   label: g.name,
@@ -610,7 +683,7 @@ export default function FunPayExtractorPage() {
                 type="text"
                 value={sourceUrl}
                 onChange={(e) => setSourceUrl(e.target.value)}
-                placeholder="https://funpay.com/en/lots/696/"
+                placeholder={src.urlPlaceholder}
                 className="w-full text-sm px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 text-slate-900 bg-slate-50 font-medium"
               />
             </div>
@@ -760,7 +833,7 @@ export default function FunPayExtractorPage() {
               </>
             ) : (
               <>
-                <span>🚀</span> Run FunPay Extraction
+                <span>🚀</span> Run {src.label} Extraction
               </>
             )}
           </button>
@@ -799,7 +872,7 @@ export default function FunPayExtractorPage() {
             {isExtracting ? (
               <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
                 <div className="w-10 h-10 rounded-full border-4 border-slate-100 border-t-emerald-600 animate-spin" />
-                <p className="text-sm font-semibold text-slate-500 animate-pulse">Running FunPay filter queries...</p>
+                <p className="text-sm font-semibold text-slate-500 animate-pulse">Running {src.label} filter queries...</p>
               </div>
             ) : extractedData.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
@@ -834,7 +907,7 @@ export default function FunPayExtractorPage() {
                         onClick={() => handleCardClick(item)}
                         className={`p-4 border rounded-lg hover:bg-slate-100 hover:shadow-none bg-slate-50 transition-all duration-200 flex flex-col justify-between cursor-pointer group/card ${creatingProductIdx === idx
                           ? 'border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-50/20 animate-pulse'
-                          : existingFunPayIds.has(extractFunPayId(item.buyLink) || String(item.id))
+                          : existingListingKeys.has(listingKey(item.buyLink) || '')
                             ? 'border-red-500 ring-1 ring-red-500/30 bg-red-50/5 hover:border-red-650'
                             : clickedCardIds.has(item.id)
                               ? 'border-emerald-500 ring-1 ring-emerald-500 bg-emerald-50/10'

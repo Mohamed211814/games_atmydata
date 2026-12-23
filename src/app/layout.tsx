@@ -140,8 +140,8 @@ export default function RootLayout({
               )}
             </Link>
 
-            {/* FunPay Extractor Page */}
-            <Link href="/funpay-extractor" title="FunPay Extractor" className="relative group">
+            {/* Supplier Extractor Page (FunPay / Eldorado) */}
+            <Link href="/funpay-extractor" title="Supplier Extractor (FunPay / Eldorado)" className="relative group">
               <div className={`p-3 rounded-lg transition-colors ${pathname === '/funpay-extractor'
                 ? 'bg-emerald-50 text-emerald-600'
                 : 'text-slate-400 hover:bg-slate-50 hover:text-slate-650'
@@ -252,7 +252,7 @@ export default function RootLayout({
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
               </svg>
-              <span className="text-[10px] font-semibold mt-0.5">FunPay</span>
+              <span className="text-[10px] font-semibold mt-0.5">Supply</span>
             </div>
           </Link>
 

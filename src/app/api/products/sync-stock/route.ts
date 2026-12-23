@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
 import { readData, writeData } from '@/lib/db';
+import { fetchEldoradoOffer, parseEldoradoOfferId } from '@/lib/eldorado';
+
+// Eldorado pages are rendered in the browser, so their HTML says nothing about
+// stock. Ask Eldorado's API about the offer instead.
+async function checkEldoradoStock(offerId: string): Promise<{ stock: number | null; brokenReason: string; status: number }> {
+  const { status, result } = await fetchEldoradoOffer(offerId);
+  if (status === 404) return { stock: 0, brokenReason: 'Eldorado offer no longer exists', status };
+  if (!result) return { stock: null, brokenReason: `Eldorado API returned HTTP ${status}`, status };
+  const { offerState, quantity } = result.offer;
+  if (offerState !== 'Active') return { stock: 0, brokenReason: `Eldorado offer is ${offerState}`, status };
+  if (!quantity) return { stock: 0, brokenReason: 'Eldorado offer is out of stock', status };
+  return { stock: quantity, brokenReason: '', status };
+}
 
 function getUnavailableReasonFromHtml(html: string) {
   const htmlLower = html.toLowerCase();
@@ -100,6 +113,28 @@ export async function POST() {
       }
 
       console.log(`[Stock Sync] [${i + 1}/${productsToSync.length}] Fetching link: ${url}`);
+
+      const eldoradoOfferId = parseEldoradoOfferId(url);
+      if (eldoradoOfferId) {
+        try {
+          const { stock, brokenReason, status } = await checkEldoradoStock(eldoradoOfferId);
+          if (brokenReason) {
+            removedLinks.push({ id: p.id, title: p.title, url, reason: brokenReason, status });
+          }
+          // stock === null means a temporary API problem: keep the old count.
+          if (stock !== null && stock !== oldStock) {
+            const prodIdx = data.products.findIndex(dbP => dbP.id === p.id);
+            if (prodIdx !== -1) {
+              data.products[prodIdx].count = stock;
+              updatesList.push({ id: p.id, title: p.title, oldStock, newStock: stock });
+              totalUpdated++;
+            }
+          }
+        } catch (err: unknown) {
+          console.error(`[Stock Sync] Eldorado check failed for "${p.title}":`, err instanceof Error ? err.message : err);
+        }
+        continue;
+      }
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 6000);

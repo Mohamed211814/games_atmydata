@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readData, writeData } from '@/lib/db';
+import { fetchEldoradoOffer, parseEldoradoOfferId } from '@/lib/eldorado';
 
 type FailedBuyLink = { id: number; title: string; url: string; reason: string };
 
@@ -36,10 +37,31 @@ function detectBrokenFromPageRender(html: string): string | null {
   return null; // page renders fine — not broken
 }
 
+// Eldorado offers are checked through Eldorado's API (its pages render in the browser).
+async function checkEldoradoOffer(
+  product: { id: number; title: string },
+  url: string,
+  offerId: string
+): Promise<FailedBuyLink | null> {
+  try {
+    const { status, result } = await fetchEldoradoOffer(offerId);
+    const fail = (reason: string) => ({ id: product.id, title: product.title, url, reason });
+    if (status === 404) return fail('Eldorado offer no longer exists');
+    if (!result) return null; // temporary API problem or rate limit: not counted as broken
+    if (result.offer.offerState !== 'Active') return fail(`Eldorado offer is ${result.offer.offerState}`);
+    if (!result.offer.quantity) return fail('Eldorado offer is out of stock');
+    return null;
+  } catch {
+    return null; // timeout / network: not counted as broken
+  }
+}
+
 async function checkByPageRender(
   product: { id: number; title: string; buyLink?: string }
 ): Promise<FailedBuyLink | null> {
   const url = product.buyLink!.trim();
+  const eldoradoOfferId = parseEldoradoOfferId(url);
+  if (eldoradoOfferId) return checkEldoradoOffer(product, url, eldoradoOfferId);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 12000);
 
@@ -116,11 +138,11 @@ export async function POST(req: Request) {
 
     const data = readData();
 
-    // Check ONLY products that have a Funpay buy link and match the category if filtered
+    // Check ONLY products that have a FunPay or Eldorado buy link and match the category if filtered
     const productsToCheck = data.products.filter(
       (p) =>
         p.buyLink?.trim() &&
-        /funpay/i.test(p.buyLink) &&
+        /funpay|eldorado\.gg/i.test(p.buyLink) &&
         (categoryId === 'all' || p.categoryId === categoryId)
     );
 
